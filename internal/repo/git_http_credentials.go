@@ -221,8 +221,9 @@ func (r *UsersRepo) GitHTTPCredentialSecrets(ctx context.Context, userID int64) 
 	// 平台共享 Git 令牌兜底：个人未配置凭据时，所有执行路径都能用同一个令牌访问内网 Git。
 	if token := strings.TrimSpace(os.Getenv("AGENTFLOW_PLATFORM_GIT_TOKEN")); token != "" {
 		host := domain.GongfengRepositoryHost()
-		if _, ok := out[host]; !ok && host != "" {
-			out[host] = domain.GitHTTPExecutionCredential{
+		scope := "http://" + host
+		if _, ok := out[scope]; !ok && host != "" {
+			out[scope] = domain.GitHTTPExecutionCredential{
 				GitHTTPCredential: domain.GitHTTPCredential{
 					Name:     "平台共享令牌",
 					Platform: domain.GitPlatformGitLab,

@@ -236,9 +236,10 @@ func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 		credentials.GitHTTPCredentials = map[string]domain.GitHTTPExecutionCredential{}
 	}
 	sharedHost := domain.GongfengRepositoryHost()
-	if _, ok := credentials.GitHTTPCredentials[sharedHost]; !ok {
+	sharedScope := "http://" + sharedHost
+	if _, ok := credentials.GitHTTPCredentials[sharedScope]; !ok {
 		if token := e.platformGitToken(context.Background()); token != "" {
-			credentials.GitHTTPCredentials[sharedHost] = domain.GitHTTPExecutionCredential{
+			credentials.GitHTTPCredentials[sharedScope] = domain.GitHTTPExecutionCredential{
 				GitHTTPCredential: domain.GitHTTPCredential{Name: "平台共享令牌", Platform: domain.GitPlatformGitLab, Host: sharedHost, Username: "private"},
 				Token:             token,
 			}
