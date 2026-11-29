@@ -103,6 +103,8 @@ type InvocationOptions struct {
 	Repositories          []domain.RepositoryContext
 	RunnerLogin           bool
 	CodexContextWindow    int64
+	// Interactive 走终端接管模式：runner 在 tmux 会话里启动 CLI，等人工提交。
+	Interactive bool
 	// BrowserMCP is resolved on the executing host, never sent to a runner.
 	BrowserMCP *domain.MCPServerDefinition `json:"-"`
 	// DisableBrowser skips automatic browser provisioning for this invocation.

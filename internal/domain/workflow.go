@@ -45,6 +45,9 @@ type WorkflowNode struct {
 	// NodePrompt adds execution-specific instructions after the bound role
 	// prompt. Approval nodes keep using TaskPrompt for their human question.
 	NodePrompt   string   `json:"nodePrompt,omitempty"`
+	// Interactive 表示该节点要以「终端接管」方式执行：平台在员工机器上
+	// 起一个 tmux 会话运行 Agent，人进入会话交互，完成后由人执行提交命令。
+	Interactive  bool     `json:"interactive,omitempty"`
 	RequestedBy  string   `json:"requestedBy,omitempty"`
 	RequestID    string   `json:"requestId,omitempty"`
 	ClaimedFiles []string `json:"claimedFiles,omitempty"`
@@ -78,7 +81,11 @@ type WorkflowNode struct {
 	MaxAttempts     int                `json:"maxAttempts"`
 	MaxReworks      int                `json:"maxReworks"`
 	Notifications   []NodeNotification `json:"notifications,omitempty"`
-	Position        Position           `json:"position"`
+	// Approvers 限定该节点只能由这些平台登录名审批；为空表示不限制。
+	Approvers []string `json:"approvers,omitempty"`
+	// ApproverLabel 是审批职责的显示名，例如“产品经理”。
+	ApproverLabel string   `json:"approverLabel,omitempty"`
+	Position      Position `json:"position"`
 }
 
 // ValidateWorkflowMetricStages prevents silently dropping a mistyped stage.
@@ -200,6 +207,14 @@ type WorkflowDefinition struct {
 	// copies only have the generic-source tag and leave the version unset.
 	SourceTemplateVersion int                   `json:"sourceTemplateVersion,omitempty"`
 	Requirements          []WorkflowRequirement `json:"requirements,omitempty"`
+	// ExecutionTarget 决定这条流程落在哪类执行机上：
+	// personal = 责任人自己的电脑（人机协同、需要个人知识/技能）；cloud = 云池（无人值守的标准动作）。
+	// 空值沿用历史行为（云池优先）。
+	ExecutionTarget string `json:"executionTarget,omitempty"`
+	// NoPreloadRepositories 为 true 时不预克隆仓库（交互式设计阶段由员工自行 clone）。
+	NoPreloadRepositories bool `json:"noPreloadRepositories,omitempty"`
+	// AnalysisOnly 表示只做分析：按环境线拉基线最新代码，不创建/不切功能分支。
+	AnalysisOnly bool                  `json:"analysisOnly,omitempty"`
 	// SandboxSnapshot is populated only on Run.WorkflowSnapshot. It freezes
 	// the resolved profile plus Dockerfile/environment payload so retries can
 	// reconstruct the original environment after catalog definitions change.

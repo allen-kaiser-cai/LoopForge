@@ -1154,13 +1154,33 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 					warnMCPSkipped(warning)
 				}
 			}
-			options := runtime.InvocationOptions{Language: current.ExecutionContext.Language, LocalizeBuiltinAssets: wf.Generic, RunID: runID, NodeID: node.ID, ResumeSessionID: resumeSessionID, Repositories: current.RepositoryContexts()}
+			options := runtime.InvocationOptions{Language: current.ExecutionContext.Language, LocalizeBuiltinAssets: wf.Generic, RunID: runID, NodeID: node.ID, ResumeSessionID: resumeSessionID, Repositories: current.RepositoryContexts(), Interactive: node.Interactive}
 			if ex.Kind == "codex" {
 				options.CodexContextWindow = runtime.CodexModelContextWindow(sb.credentialSnapshot().Codex.Models, ex.Model)
 			}
 			options.DisableBrowser = current.ExecutionContext.IsEvolutionReplay() || (!current.IsWorkspace() && !wf.BrowserVerification)
 			if requiresSubmit {
 				options.GateResultPath = gateResultPath(nodeControlKey(current, node.ID), attempt)
+			}
+			if node.Interactive && strings.EqualFold(e.repo.InteractiveMode(current.ExecutionContext.ResponsibleUserID), "ide") {
+				return e.runIDEInteractive(ctx, current, effectiveNode, sb.Workspace(), options.GateResultPath, sink)
+			}
+			if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "push_branch") && strings.EqualFold(e.repo.InteractiveMode(current.ExecutionContext.ResponsibleUserID), "ide") {
+				out, checkErr := e.ideBranchCheck(ctx, current, gitTok, sink)
+				if checkErr != nil {
+					return "", checkErr
+				}
+				// 写入该节点的产物契约（如 push-branch.md），否则下游产物校验会失败。
+				for _, c := range effectiveNode.ArtifactOutputs {
+					rel := strings.TrimSpace(c.Path)
+					if rel == "" {
+						rel = strings.TrimSpace(c.Name) + ".md"
+					}
+					target := filepath.Join(sb.Workspace(), filepath.FromSlash(rel))
+					_ = os.MkdirAll(filepath.Dir(target), 0o755)
+					_ = os.WriteFile(target, []byte(out+"\n"), 0o644)
+				}
+				return out, nil
 			}
 			ex := ex
 			if cb := sb.credentialSnapshot().CodeBuddy; ex.Kind == "codebuddy" && cb.Sponsored {
@@ -1252,8 +1272,28 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		}
 		var submitted *domain.GateResult
 		if err == nil && requiresSubmit {
-			submitted, err = readGateResultFrom(outputs, submitPath)
-			if err != nil || submitted == nil {
+			if strings.EqualFold(strings.TrimSpace(node.ID), "push_branch") &&
+				strings.EqualFold(e.repo.InteractiveMode(current.ExecutionContext.ResponsibleUserID), "ide") {
+				reason := strings.TrimSpace(output)
+				if reason == "" {
+					reason = "分支已校验"
+				}
+				submitted = &domain.GateResult{Decision: "pass", Reason: reason, Summary: reason}
+			}
+			if submitted != nil {
+				// 已在 IDE 推分支校验后直接通过，无需再读 gate 文件。
+			} else if ide, ok := e.repo.IDETask(ideTaskID(runID, node.ID)); ok && ide.Status == "confirmed" {
+				decision := strings.ToLower(strings.TrimSpace(ide.Decision))
+				if decision == "" {
+					decision = "pass"
+				}
+				submitted = &domain.GateResult{Decision: decision, Reason: strings.TrimSpace(ide.Note)}
+			} else {
+				submitted, err = readGateResultFrom(outputs, submitPath)
+			}
+			if submitted != nil {
+				err = nil
+			} else if err != nil || submitted == nil {
 				firstProblem := lang.Text("未调用 submit_gate_result", "The agent did not call submit_gate_result")
 				if err != nil {
 					firstProblem = err.Error()
@@ -1345,6 +1385,15 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if len(recovered) > 0 {
 				e.observe(runID, node.ID, domain.TelemetryEvent{Category: "artifact", Name: "artifact.recovered", Phase: "progress", Message: lang.Text("从错误写入位置收回交付物：", "Recovered deliverables from the wrong location: ") + strings.Join(recovered, "；")})
 			}
+			// IDE 模式下产物由开发者通过接口上传并写入运行工作区，直接以工作区为准。
+			ideOutputsOverride := false
+			if node.Interactive || strings.EqualFold(strings.TrimSpace(node.ID), "push_branch") {
+				if ideMode := e.repo.InteractiveMode(current.ExecutionContext.ResponsibleUserID); strings.EqualFold(ideMode, "ide") {
+					outputs = workspaceOutputs(sb.Workspace())
+					ideOutputsOverride = true
+				}
+			}
+			_ = ideOutputsOverride
 			if validateErr := validateArtifactOutputs(outputs, live, effectiveNode); validateErr != nil {
 				err = fmt.Errorf("artifact contract: %w", validateErr)
 			} else if len(effectiveNode.ArtifactOutputs) > 0 {
@@ -1565,6 +1614,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	decision, routeErr := e.decideNodeRoute(ctx, runID, wf, node, route, artifacts)
 	if routeErr != nil {
 		failNode(routeErr, false)
+		return
+	}
+	if repoErr := e.applyDesignRepoBinding(runID, effectiveNode, sb.Workspace()); repoErr != nil {
+		failNode(repoErr, nodeRejects(node))
 		return
 	}
 	if !shouldCommitNodeOutcome(current, current.Nodes[node.ID], executionGeneration, executionAttempt, true) {
