@@ -111,7 +111,7 @@ func (e *Engine) nodeFailedAt(runID string, node domain.WorkflowNode, attempt, g
 			rejectFrom.Status = "failed"
 		}
 		req := domain.RejectRequest{NodeID: node.ID, TargetID: node.RejectTo, Reason: "节点失败自动打回：" + err.Error()}
-		if rejectErr := e.Reject(runID, req, rejectFrom); rejectErr != nil {
+		if rejectErr := e.Reject(runID, req, ApprovalActor{}, rejectFrom); rejectErr != nil {
 			log.Printf("automatically reject run %s node %s: %v", runID, node.ID, rejectErr)
 		}
 	}

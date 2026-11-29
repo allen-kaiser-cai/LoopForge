@@ -47,12 +47,17 @@ type Run struct {
 	Usage             TokenUsage          `json:"usage"`
 	ToolCalls         int                 `json:"toolCalls"`
 	Artifacts         []Artifact          `json:"artifacts,omitempty"`
-	ArtifactCount     int                 `json:"artifactCount,omitempty"`
-	HumanContext      string              `json:"humanContext,omitempty"`
-	Timing            *RunTiming          `json:"timing,omitempty"`
-	CreatedAt         time.Time           `json:"createdAt"`
-	UpdatedAt         time.Time           `json:"updatedAt"`
-	Revision          int                 `json:"revision"`
+	// WaitingApproverIDs 是当前待审批节点配置的审批人用户 ID（仅 waiting 运行填充，前端按人过滤用）。
+	WaitingNodeID        string     `json:"waitingNodeId,omitempty"`
+	WaitingNodeName      string     `json:"waitingNodeName,omitempty"`
+	WaitingApproverLabel string     `json:"waitingApproverLabel,omitempty"`
+	WaitingApproverIDs   []int64    `json:"waitingApproverIds,omitempty"`
+	ArtifactCount        int        `json:"artifactCount,omitempty"`
+	HumanContext         string     `json:"humanContext,omitempty"`
+	Timing               *RunTiming `json:"timing,omitempty"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	UpdatedAt            time.Time  `json:"updatedAt"`
+	Revision             int        `json:"revision"`
 }
 
 const RunKindWorkspace = "workspace"
@@ -225,6 +230,9 @@ type TokenUsage struct {
 	// Marks a platform-priced total so a sum of reported and fallback-priced
 	// invocations is not repriced as though it came from one model call.
 	CostPricingVersion string `json:"costPricingVersion,omitempty"`
+	// ReportedCostUSD 是适配器上报的金额（CLI 自带价目表，可能与模型真实价格不符）。
+	// CostUSD 在展示层按平台价目表重算，这里保留原始值用于对账。
+	ReportedCostUSD float64 `json:"reportedCostUsd,omitempty"`
 }
 
 type TelemetryEvent struct {

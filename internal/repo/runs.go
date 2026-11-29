@@ -95,6 +95,23 @@ func takeRun(db *gorm.DB, id string) (runRow, bool) {
 
 // ---------- Reads ----------
 
+// ActiveRunForIssueWorkflow 返回同一需求同一 SOP 的运行中实例（用于并发保护）。
+func (r *RunsRepo) ActiveRunForIssueWorkflow(issueID, workflowID string) (string, bool) {
+	if issueID == "" || workflowID == "" {
+		return "", false
+	}
+	for _, run := range r.Runs() {
+		if run.ExecutionContext.IssueID != issueID || run.WorkflowID != workflowID {
+			continue
+		}
+		switch run.Status {
+		case "running", "waiting", "waiting_approval", "queued":
+			return run.ID, true
+		}
+	}
+	return "", false
+}
+
 func (r *RunsRepo) Runs() []domain.Run {
 	var rows []runRow
 	if err := r.DB.Find(&rows).Error; err != nil {
@@ -421,7 +438,8 @@ func (r *RunsRepo) RunView(id string) (domain.Run, bool) {
 	}
 	timing := domain.ComputeRunTiming(run, events[run.ID], time.Now().UTC())
 	run.Timing = &timing
-	if run.WorkflowSnapshot.CollaborationMode == "group" {
+	// 运行事件对所有模式都加载：驳回/批准等审计信息要靠它展示。
+	{
 		var rows []runEventRow
 		if err := r.DB.Where("run_id = ?", id).Order("seq DESC").Limit(80).Find(&rows).Error; err != nil {
 			return domain.Run{}, false
@@ -432,16 +450,15 @@ func (r *RunsRepo) RunView(id string) (domain.Run, bool) {
 				run.Events = append(run.Events, event)
 			}
 		}
-	} else {
-		if run.WorkflowSnapshot.AutoSelectSandbox {
-			if err := r.loadRunViewEvent(&run, domain.RunEventSandboxSelected, "seq"); err != nil {
-				return domain.Run{}, false
-			}
+	}
+	if run.WorkflowSnapshot.AutoSelectSandbox {
+		if err := r.loadRunViewEvent(&run, domain.RunEventSandboxSelected, "seq"); err != nil {
+			return domain.Run{}, false
 		}
-		if run.FailedBeforeAutoAssignment() {
-			if err := r.loadRunViewEvent(&run, domain.RunEventFailed, "seq DESC"); err != nil {
-				return domain.Run{}, false
-			}
+	}
+	if run.FailedBeforeAutoAssignment() {
+		if err := r.loadRunViewEvent(&run, domain.RunEventFailed, "seq DESC"); err != nil {
+			return domain.Run{}, false
 		}
 	}
 	return run, true
@@ -1407,6 +1424,18 @@ func (r *RunsRepo) ReleaseRunLease(runID, instanceID string, generation int) err
 	return nil
 }
 
+// ClearRunWorkspaceBinding 清空运行的工作区绑定，让它在当前实例重建工作区。
+func (r *RunsRepo) ClearRunWorkspaceBinding(runID string) error {
+	if strings.TrimSpace(runID) == "" {
+		return fmt.Errorf("run id is required")
+	}
+	now := time.Now().UTC()
+	return r.DB.Model(&runRow{}).Where("id = ?", runID).Updates(map[string]any{
+		"sandbox_id": "", "owner_instance_id": "", "workspace_host": "", "workspace_root": "",
+		"workspace_cleaned_at": nil, "workspace_cleanup_not_before": nil, "updated_at": now,
+	}).Error
+}
+
 func (r *RunsRepo) BindRunWorkspace(runID, instanceID string, generation int, host, root string) (bool, error) {
 	var bound bool
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
@@ -2179,20 +2208,4 @@ func (r *RunsRepo) PutRunAtRevision(v domain.Run, revision int) error {
 	v.UpdatedAt = time.Now().UTC()
 	v.Revision++
 	return r.writeRun(v, revision)
-}
-
-func (r *RunsRepo) ActiveRunForIssueWorkflow(issueID, workflowID string) (string, bool) {
-	if issueID == "" || workflowID == "" {
-		return "", false
-	}
-	for _, run := range r.Runs() {
-		if run.ExecutionContext.IssueID != issueID || run.WorkflowID != workflowID {
-			continue
-		}
-		switch run.Status {
-		case "running", "waiting", "waiting_approval", "queued":
-			return run.ID, true
-		}
-	}
-	return "", false
 }
