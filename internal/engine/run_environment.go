@@ -257,6 +257,20 @@ func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 		return credentials
 	}
 	credentials.GitHTTPCredentials = e.repo.GitHTTPCredentialSecrets(context.Background(), userID)
+	// 个人未配置 Git 凭据时回退平台共享令牌（管理员配置一次，全员可用）。
+	if credentials.GitHTTPCredentials == nil {
+		credentials.GitHTTPCredentials = map[string]domain.GitHTTPExecutionCredential{}
+	}
+	sharedHost := domain.GongfengRepositoryHost()
+	sharedScope := "http://" + sharedHost
+	if _, ok := credentials.GitHTTPCredentials[sharedScope]; !ok {
+		if token := e.platformGitToken(context.Background()); token != "" {
+			credentials.GitHTTPCredentials[sharedScope] = domain.GitHTTPExecutionCredential{
+				GitHTTPCredential: domain.GitHTTPCredential{Name: "平台共享令牌", Platform: domain.GitPlatformGitLab, Host: sharedHost, Username: "private"},
+				Token:             token,
+			}
+		}
+	}
 	credentials.Extra = runtime.ExtraRunCredentials(userID)
 	credentials.GitSSHKeys = e.repo.GitSSHKeysForRemotes(userID, sshRepositoryURLs(run.RepositoryContexts()))
 	identity := e.resolveGitIdentityForRun(run, credentials.GitHTTPCredentials)
