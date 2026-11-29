@@ -99,6 +99,7 @@ type Server struct {
 	botIdentities   *botIdentityHandlers
 	know            *knowledgeHandlers // knowledge.go / knowledge_proxy.go
 	evolution       *evolutionHandlers // evolution.go / evolution_jobs.go
+	ide             *ideHandlers       // ide.go
 }
 
 func New(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service, basicUser, basicPass string) *gin.Engine {
@@ -185,6 +186,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		syncAPI:         &syncHandlers{deps: d},
 		know:            &knowledgeHandlers{deps: d, svc: knowledge.NewService(d.repo, randomID), activity: &knowledgeActivityLog{}},
 		evolution:       newEvolutionHandlers(d),
+		ide:             &ideHandlers{deps: d},
 	}
 	e.WorkspaceActive = func(run domain.Run) bool { return api.runs.terminals.HasRunScope(run.ID) }
 	api.catalog.notifications = api.notifications
@@ -577,6 +579,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 
 	// --- runs ---
 	g.GET("/api/runs", api.runs.runs)
+	g.GET("/api/approvals", api.runs.pendingApprovals)
 	g.POST("/api/runs", api.runs.runs)
 	g.GET("/api/runs/:id", api.runs.run)
 	g.GET("/api/runs/:id/wait", api.runs.waitRun)
@@ -608,6 +611,19 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/runs/:id/reject", api.runs.run)
 	g.POST("/api/runs/:id/retry", api.runs.run)
 	g.POST("/api/runs/:id/decline-retry", api.runs.run)
+
+	// IDE + MCP 交互任务
+	g.GET("/ide/confirm/:id", api.ide.confirm)
+	g.POST("/ide/confirm/:id", api.ide.confirm)
+	g.GET("/api/users/:id/interactive-mode", api.ide.interactiveMode)
+	g.PUT("/api/users/:id/interactive-mode", api.ide.interactiveMode)
+	g.GET("/api/ide/tasks", api.ide.tasks)
+	g.GET("/api/ide/tasks/:id", api.ide.task)
+	g.POST("/api/ide/tasks/:id/artifacts", api.ide.artifact)
+	g.POST("/api/ide/tasks/:id/request-submit", api.ide.requestSubmit)
+	g.GET("/api/ide/tasks/:id/confirm", api.ide.confirm)
+	g.POST("/api/ide/tasks/:id/confirm", api.ide.confirm)
+
 	g.POST("/api/runs/:id/cancel", api.runs.run)
 	g.POST("/api/runs/:id/pause", api.runs.run)
 	g.POST("/api/runs/:id/resume", api.runs.run)
@@ -688,6 +704,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	// login. Public install assets are read-only; daemon APIs authenticate with
 	// one-time bind codes or runner session tokens instead of a user identity.
 	g.GET("/runners/install.sh", serveBindCLIScript)
+	g.GET("/runners/lf-session", func(c *gin.Context) { c.Data(200, "text/x-shellscript; charset=utf-8", deployassets.LFSessionScript()) })
 	g.GET("/runners/agentflow-runner", serveRunnerBinary)
 	g.GET("/runners/agentflow-gate-mcp", serveGateMCPBinary)
 	g.GET("/runners/health", api.health)
