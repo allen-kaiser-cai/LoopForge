@@ -35,6 +35,13 @@ func (e *Engine) assignSOPWorkBranches(ctx context.Context, ec domain.TelemetryC
 	})
 	generateDefault := sync.OnceValue(func() string {
 		if issue, found := getIssue(); found {
+			author := ""
+			if user, ok := e.repo.User(ec.ResponsibleUserID); ok {
+				author = user.LoginName
+			}
+			if branch := domain.SpecWorkBranch(issue, author, now); strings.TrimSpace(branch) != "" {
+				return branch
+			}
 			return domain.DefaultWorkBranch(issue, now)
 		}
 		return defaultWorkBranch(ec.IssueNumber, issueID, now)

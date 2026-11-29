@@ -214,6 +214,9 @@ func (e *Engine) acquireRunEnvironment(ctx context.Context, run domain.Run, prof
 
 func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 	userID := run.ExecutionContext.ResponsibleUserID
+	if e.isCloudPoolRun(run) {
+		userID = cloudServiceUserID()
+	}
 	credentials := runtime.RunCredentials{
 		CodeBuddy: resolveCodeBuddyCredential(e.repo, userID),
 	}
@@ -228,6 +231,19 @@ func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 		return credentials
 	}
 	credentials.GitHTTPCredentials = e.repo.GitHTTPCredentialSecrets(context.Background(), userID)
+	// 个人未配置 Git 凭据时回退平台共享令牌（管理员配置一次，全员可用）。
+	if credentials.GitHTTPCredentials == nil {
+		credentials.GitHTTPCredentials = map[string]domain.GitHTTPExecutionCredential{}
+	}
+	sharedHost := domain.GongfengRepositoryHost()
+	if _, ok := credentials.GitHTTPCredentials[sharedHost]; !ok {
+		if token := e.platformGitToken(context.Background()); token != "" {
+			credentials.GitHTTPCredentials[sharedHost] = domain.GitHTTPExecutionCredential{
+				GitHTTPCredential: domain.GitHTTPCredential{Name: "平台共享令牌", Platform: domain.GitPlatformGitLab, Host: sharedHost, Username: "private"},
+				Token:             token,
+			}
+		}
+	}
 	credentials.Extra = runtime.ExtraRunCredentials(userID)
 	credentials.GitSSHKeys = e.repo.GitSSHKeysForRemotes(userID, sshRepositoryURLs(run.RepositoryContexts()))
 	identity := resolveGitIdentity(e.repo, userID)
