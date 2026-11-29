@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,11 +210,16 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 	if err := e.requireRunnerRepositoryCapabilities(runnerID, run.RepositoryContexts()); err != nil {
 		return "", err
 	}
-	if err := e.requireRunnerProvider(runnerID, ex.Kind); err != nil {
+	allowOffline := strings.EqualFold(strings.TrimSpace(run.WorkflowSnapshot.ExecutionTarget), "personal")
+	ex = e.resolveExecutorForRun(run, ex)
+	if err := e.requireRunnerProvider(runnerID, ex.Kind, allowOffline); err != nil {
 		return "", err
 	}
-	runner, _ := e.repo.Runner(runnerID)
-	authMode := sopRunnerAuthMode(run.ExecutionContext, runner, ex.Kind)
+	runner, runnerOK := e.repo.Runner(runnerID)
+	if err := e.preflightRunnerExecution(ctx, runner, runnerOK, ex, run.ExecutionContext.ResponsibleUserID, allowOffline); err != nil {
+		return "", err
+	}
+	authMode := runner.RuntimeAuthMode(ex.Kind)
 	projectShare := runner.OwnerUserID > 0 && runner.OwnerUserID != run.ExecutionContext.ResponsibleUserID
 	if run.ExecutionContext.IsEvolutionReplay() && authMode != domain.RuntimeAuthPersonal {
 		return "", errors.New("进化回放只允许个人模型 Key，不能使用执行机器的本机登录凭据")
@@ -233,6 +239,7 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 		Artifacts:                     node.ArtifactOutputs,
 		HumanContext:                  run.HumanContext,
 		CredentialSource:              authMode,
+		Interactive:                   options.Interactive,
 		GateResultPath:                options.GateResultPath,
 		DisableBrowser:                run.ExecutionContext.IsEvolutionReplay(),
 		RepositoryPreparationFallback: firstRepositoryAgent(run.WorkflowSnapshot, node),
@@ -452,7 +459,8 @@ func (e *Engine) dispatchRunnerScript(ctx context.Context, runnerID string, run 
 	if err := e.requireRunnerRepositoryCapabilities(runnerID, run.RepositoryContexts()); err != nil {
 		return "", err
 	}
-	if err := e.requireRunnerProvider(runnerID, "terminal"); err != nil {
+	allowOffline := strings.EqualFold(strings.TrimSpace(run.WorkflowSnapshot.ExecutionTarget), "personal")
+	if err := e.requireRunnerProvider(runnerID, "terminal", allowOffline); err != nil {
 		return "", err
 	}
 	command := script
@@ -941,12 +949,17 @@ func bridgeRunnerEventsToSink(task domain.RunnerTask, events []domain.RunnerTask
 // requireRunnerProvider validates that the bound runner is online and has the
 // executor's CLI enabled, so a misbound role fails fast with a clear message
 // instead of queueing a task nobody can claim.
-func (e *Engine) requireRunnerProvider(runnerID, provider string) error {
+func (e *Engine) requireRunnerProvider(runnerID, provider string, allowOffline bool) error {
 	runner, ok := e.repo.Runner(strings.TrimSpace(runnerID))
 	if !ok {
 		return fmt.Errorf("执行器 %s 不存在：请到「个人 → 执行器」页面重新绑定", runnerID)
 	}
 	if runner.Status != domain.RunnerStatusOnline {
+		if allowOffline {
+			// 个人开发机允许离线：任务入队，Runner 上线后自动领取。
+			log.Printf("执行器 %s（%s）离线，个人目标任务排队等待 %s", runnerID, runner.Name, provider)
+			return nil
+		}
 		return fmt.Errorf("执行器 %s（%s）当前离线，无法路由 %s 任务", runnerID, runner.Name, provider)
 	}
 	if !runner.SupportsProvider(provider) {
@@ -977,6 +990,87 @@ func restoreRunnerArtifacts(sandboxWorkspace string, contracts []domain.Artifact
 		}
 		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// preflightRunnerExecution 在真正下发任务前做执行机自检，避免任务派到一台
+// 在线但缺少 CLI / 凭据的机器上，跑一半才失败。
+func (e *Engine) preflightRunnerExecution(ctx context.Context, runner domain.Runner, runnerOK bool, ex domain.ExecutorDefinition, userID int64, allowOffline bool) error {
+	if !runnerOK {
+		return fmt.Errorf("执行机不存在或已注销，请重新绑定（任务未下发）")
+	}
+	name := strings.TrimSpace(runner.Name)
+	if name == "" {
+		name = runner.ID
+	}
+	if runner.LastSeenAt == nil || time.Since(*runner.LastSeenAt) > 5*time.Minute {
+		seen := "从未上报"
+		if runner.LastSeenAt != nil {
+			seen = runner.LastSeenAt.Local().Format("2006-01-02 15:04:05")
+		}
+		if allowOffline {
+			// 个人开发机场景：机器离线不应让流程失败。任务入队等待，
+			// Runner 重新上线后自动领取执行。
+			log.Printf("执行机「%s」离线（最后心跳：%s），个人目标允许排队等待", name, seen)
+		} else {
+			return fmt.Errorf("执行机「%s」已离线（最后心跳：%s）。请先启动该机器上的 Runner 或改用其他执行机", name, seen)
+		}
+	}
+	if ex.Kind != "" && !domain.IsAgentCLIKind(ex.Kind) && !allowOffline {
+		found := false
+		online := false
+		for _, rt := range runner.Runtimes {
+			if !strings.EqualFold(strings.TrimSpace(rt.Provider), strings.TrimSpace(ex.Kind)) {
+				continue
+			}
+			found = true
+			online = strings.EqualFold(rt.Status, domain.RuntimeStatusOnline)
+			break
+		}
+		if !found {
+			return fmt.Errorf("执行机「%s」没有安装 %s，请在该机器安装并登录后再试", name, ex.Name)
+		}
+		if !online {
+			return fmt.Errorf("执行机「%s」上的 %s 当前不可用（未登录或被禁用），请先在终端确认 CLI 可用", name, ex.Name)
+		}
+	}
+	credentialUserID := userID
+	if e.isCloudPoolRunner(runner) {
+		credentialUserID = cloudServiceUserID()
+	}
+	if len(e.repo.GitHTTPCredentialSecrets(ctx, credentialUserID)) == 0 &&
+		e.platformGitToken(ctx) == "" {
+		return fmt.Errorf("责任人未配置 Git 令牌，且平台未配置共享 Git 令牌。请联系管理员配置平台 Git 令牌，或在个人配置的 Git 凭据中配置访问令牌")
+	}
+	return nil
+}
+
+func (e *Engine) requireWorkBranchCapabilities(runnerID string, repositories []domain.RepositoryContext) error {
+	if runnerID == "" {
+		return nil
+	}
+	for _, repository := range repositories {
+		if repository.Provider == domain.RepositoryProviderSSH {
+			runner, ok := e.repo.Runner(runnerID)
+			if !ok || !runner.SupportsGitSSH() {
+				return fmt.Errorf("Git SSH 仓库需要执行机器升级至 %s 或更新版本，请先更新 Runner", domain.RunnerVersionGitSSH)
+			}
+		}
+		if repository.CreateNewWorkBranch {
+			runner, ok := e.repo.Runner(runnerID)
+			if !ok || !runner.SupportsCreateNewWorkBranch() {
+				return fmt.Errorf("按指定名字新建分支需要执行机器升级至 %s 或更新版本，请先更新 Runner", domain.RunnerVersionCreateNewWorkBranch)
+			}
+			continue
+		}
+		if !repository.RequireExistingWorkBranch {
+			continue
+		}
+		runner, ok := e.repo.Runner(runnerID)
+		if !ok || !runner.SupportsExistingWorkBranch() {
+			return fmt.Errorf("继续已有分支需要执行机器升级至 %s 或更新版本，请先更新 Runner", domain.RunnerVersionExistingWorkBranch)
 		}
 	}
 	return nil

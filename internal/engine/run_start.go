@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -257,6 +258,35 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	}
 	now := time.Now().UTC()
 	id := fmt.Sprintf("run-%d", now.UnixNano())
+	// 客户线：按工作项的 branchLine 把仓库基线切到对应环境线
+	// （如禾城用 master-禾城农商行，资源中心用 dev_zyzx）。
+	if issueID := strings.TrimSpace(executionContext.IssueID); issueID != "" {
+		if issue, ok := e.repo.Issue(issueID); ok {
+			line := strings.TrimSpace(issue.BranchLine)
+			if line != "" {
+				if project, found := e.repo.Project(issue.ProjectID); found {
+					if def, hit := project.BranchLines[line]; hit && def.Disabled {
+						note := strings.TrimSpace(def.Note)
+						if note == "" {
+							note = "该环境线不由本平台处理"
+						}
+						return domain.Run{}, fmt.Errorf("环境线 %s 已停用：%s", line, note)
+					} else if def, hit := project.BranchLines[line]; hit && strings.TrimSpace(def.BaseBranch) != "" {
+						for i := range repositories {
+							// 仓库级 baseBranch 是显式覆盖（例如仓库本身没有 master），优先保留。
+							if strings.TrimSpace(repositories[i].BaseBranch) != "" {
+								continue
+							}
+							repositories[i].BaseBranch = strings.TrimSpace(def.BaseBranch)
+						}
+						log.Printf("branch line %s: base branch -> %s (run %s)", line, def.BaseBranch, id)
+					} else {
+						log.Printf("branch line %s: 项目未配置该环境线，沿用默认基线 %s", line, firstRepositoryBase(repositories))
+					}
+				}
+			}
+		}
+	}
 	var firstRepository domain.RepositoryContext
 	if len(repositories) > 0 {
 		firstRepository = repositories[0]
@@ -266,6 +296,13 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	var canaryNames []string
 	if !workspace {
 		executionContext.EvolutionCanaryIDs, canaryNames = e.assignEvolutionCanaries(id, wf, executionContext)
+	}
+	// 流程级执行目标（personal / cloud）在上游默认选择之后覆盖。
+	if err := e.applyWorkflowExecutionTarget(wf, &executionContext); err != nil {
+		return domain.Run{}, err
+	}
+	if err := e.requireWorkBranchCapabilities(executionContext.ExecutionRunnerID, repositories); err != nil {
+		return domain.Run{}, err
 	}
 	r := domain.Run{
 		ID: id, WorkflowID: workflowID, WorkflowSnapshot: wf, Status: "running", Input: input,
@@ -383,4 +420,13 @@ func (e *Engine) executes() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.executeRuns && !e.draining
+}
+
+func firstRepositoryBase(repos []domain.RepositoryContext) string {
+	for _, r := range repos {
+		if strings.TrimSpace(r.BaseBranch) != "" {
+			return r.BaseBranch
+		}
+	}
+	return "master"
 }
