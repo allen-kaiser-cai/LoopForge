@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"agentflow/internal/domain"
+	"agentflow/internal/engine"
 	"agentflow/internal/evolution"
 	"agentflow/internal/locale"
 	"agentflow/internal/repo"
@@ -794,7 +795,7 @@ func (h *evolutionHandlers) autoApproveReplayGates(r *domain.EvoReplay, run doma
 		}
 		note := locale.Language(run.ExecutionContext.Language).Text("进化回放自动确认：原运行在此节点已继续执行。请沿用需求中的信息和常规默认做法继续，不要再等待人工补充。",
 			"Replay auto-approval: the source run passed this node. Continue using the work item and standard defaults.")
-		if err := h.engine.Approve(run.ID, id, note); err != nil {
+		if err := h.engine.Approve(run.ID, id, note, engine.ApprovalActor{}); err != nil {
 			log.Printf("evolution replay %s auto-approve %s: %v", r.ID, id, err)
 			continue
 		}

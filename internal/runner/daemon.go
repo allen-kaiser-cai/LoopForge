@@ -87,6 +87,8 @@ type Config struct {
 	// ManagedCLIRoot explicitly opts platform runners into managed CLI coordination.
 	// Empty leaves ordinary user runners unchanged; it is never inferred from PATH.
 	ManagedCLIRoot string
+	// WorkspaceTTL 是开发机上运行工作区的保留时长；0 表示不自动清理。
+	WorkspaceTTL time.Duration
 }
 
 type daemonState struct {
@@ -187,6 +189,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.dockerHelperSyncDone = make(chan struct{})
 	}
 	go d.rescanLoop(ctx, 5*time.Minute)
+	go d.workspaceCleanupLoop(ctx)
 	heartbeatDone := make(chan struct{})
 	go func() { defer close(heartbeatDone); d.heartbeatLoop(ctx) }()
 	controlDone := make(chan struct{})
@@ -1027,7 +1030,10 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	}
 	executor := d.invocationExecutor(task)
 	var browserMCP *domain.MCPServerDefinition
-	if !inv.DisableBrowser && runtime.BrowserWantedForExecutor(executor.Kind) {
+	// SOP 节点（带产物契约）默认不启动 Agent 浏览器，避免无谓占用和抢占用户浏览器；
+	// 需要时设置 AGENTFLOW_BROWSER_TASKS=on 强制开启。
+	browserForTask := len(inv.Artifacts) == 0 || strings.EqualFold(strings.TrimSpace(os.Getenv("AGENTFLOW_BROWSER_TASKS")), "on")
+	if !inv.DisableBrowser && browserForTask && runtime.BrowserWantedForExecutor(executor.Kind) {
 		browserMCP = runtime.EnsureSandboxBrowser(ctx, sandbox, workspace, inv.RunID, nil)
 	}
 	prepared, err := d.executor.PrepareRemote(workspace, runtime.RemoteInvocation{
@@ -1153,16 +1159,21 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	var result execResult
 	command := prepared.Command
 	command.Argv = argv
-	command = runtime.WithCommandEnvironment(command, commandEnv)
-	stopSSH, err := runtime.BindGitSSH(ctx, sandbox, workspace, &command, gitSSHKeys)
-	if err != nil {
-		return execResult{status: domain.RunnerTaskFailed, errMsg: fmt.Sprintf("prepare git credentials: %v", err)}, nil
-	}
-	defer stopSSH()
-	if sandbox != nil {
-		result = d.executeSandboxProcess(ctx, task, sandbox, command)
+	if inv.Interactive {
+		// 终端接管：在 tmux 里交互执行，等人工提交后写终态。
+		result = d.executeInteractiveInvocation(ctx, task, workspace, argv, commandEnv)
 	} else {
-		result = d.executeHostCommand(ctx, task, command, runtime.CommandEnvironment(command))
+		command = runtime.WithCommandEnvironment(command, commandEnv)
+		stopSSH, err := runtime.BindGitSSH(ctx, sandbox, workspace, &command, gitSSHKeys)
+		if err != nil {
+			return execResult{status: domain.RunnerTaskFailed, errMsg: fmt.Sprintf("prepare git credentials: %v", err)}, nil
+		}
+		defer stopSSH()
+		if sandbox != nil {
+			result = d.executeSandboxProcess(ctx, task, sandbox, command)
+		} else {
+			result = d.executeHostCommand(ctx, task, command, runtime.CommandEnvironment(command))
+		}
 	}
 	if result.status == domain.RunnerTaskSuccess && repositoryFallback {
 		if err := runtime.VerifyGitPreparation(invocationGitHTTPContext(checkoutCtx, inv), workspace, invocationRepositoryContexts(inv)); err != nil {

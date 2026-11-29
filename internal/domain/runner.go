@@ -707,6 +707,7 @@ type RunnerInvocation struct {
 	ResumeSessionID string                  `json:"resumeSessionId,omitempty"`
 	GateResultPath  string                  `json:"gateResultPath,omitempty"`
 	DisableBrowser  bool                    `json:"disableBrowser,omitempty"`
+	Interactive     bool                    `json:"interactive,omitempty"`
 	Executor        ExecutorDefinition      `json:"executor"`
 	Agent           AgentDefinition         `json:"agent"`
 	Assets          AgentAssetBundle        `json:"assets"`
