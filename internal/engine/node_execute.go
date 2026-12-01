@@ -889,7 +889,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if warning := knowledgeSkippedWarning(agent, assets); warning != "" {
 				warnMCPSkipped(warning)
 			}
-			if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") {
+			if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") && len(current.RepositoryContexts()) > 0 {
 				if issue, found := e.repo.Issue(strings.TrimSpace(current.ExecutionContext.IssueID)); found && issueIsTestScope(issue) {
 					prompt += e.designRepairBranchInstruction()
 				}

@@ -105,6 +105,8 @@ func (h *runsHandlers) resolvedApprovers(view domain.Run, node domain.WorkflowNo
 			}
 			if submitter != "" {
 				out = append(out, submitter)
+			} else {
+				out = append(out, "$submitter-unresolved")
 			}
 			continue
 		}

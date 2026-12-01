@@ -86,19 +86,25 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 	if !ok || !issueIsTestScope(issue) {
 		return nil
 	}
+	if len(run.RepositoryContexts()) == 0 {
+		return nil
+	}
 	choices := readRepairBranchChoices(workspace)
 	if len(choices) == 0 {
 		if i := strings.Index(output, "BRANCHES_JSON:"); i >= 0 {
 			raw := strings.TrimSpace(strings.SplitN(output[i+len("BRANCHES_JSON:"):], "\n", 2)[0])
-			var parsed map[string]string
-			if json.Unmarshal([]byte(raw), &parsed) == nil {
+			parsed := map[string]string{}
+			if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
 				choices = parsed
 			}
 		}
 	}
-	if len(choices) == 0 {
-		// 返工/重跑设计时允许复用工作项上已保存的分支。
-		for _, rc := range run.RepositoryContexts() {
+	if choices == nil {
+		choices = map[string]string{}
+	}
+	// 返工/重跑时按仓库合并工作项已保存的分支。
+	for _, rc := range run.RepositoryContexts() {
+		if strings.TrimSpace(choices[rc.RepositoryID]) == "" {
 			if b := strings.TrimSpace(issue.WorkBranchForRepository(rc.RepositoryID)); b != "" {
 				choices[rc.RepositoryID] = b
 			}
@@ -110,6 +116,9 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 	// 仓库名 → ID
 	byName := map[string]string{}
 	for _, r := range e.repo.Repositories() {
+		if r.ProjectID != "" && r.ProjectID != run.ExecutionContext.ProjectID {
+			continue
+		}
 		byName[strings.ToLower(strings.TrimSpace(r.Name))] = r.ID
 	}
 	branches := map[string]string{}
@@ -131,6 +140,17 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 	if len(missing) > 0 {
 		return fmt.Errorf("以下仓库还未填写修复分支：%s", strings.Join(missing, ", "))
 	}
+	allowed := map[string]bool{}
+	for _, rc := range run.RepositoryContexts() {
+		allowed[rc.RepositoryID] = true
+	}
+	filtered := map[string]string{}
+	for id, branch := range branches {
+		if allowed[id] {
+			filtered[id] = branch
+		}
+	}
+	branches = filtered
 	if err := e.validateRepairBranches(context.Background(), run, branches); err != nil {
 		return err
 	}
@@ -190,9 +210,16 @@ func (e *Engine) validateRepairBranches(ctx context.Context, run domain.Run, bra
 		if remote == "" {
 			return fmt.Errorf("仓库 %s 未配置远端地址，无法校验分支 %s", rc.RepositoryID, branch)
 		}
+		definition, _ := e.repo.Repository(rc.RepositoryID)
+		for _, shared := range []string{definition.DefaultBranch, definition.IntegrateBranch, "master", "main"} {
+			if strings.TrimSpace(shared) != "" && strings.EqualFold(branch, strings.TrimSpace(shared)) {
+				return fmt.Errorf("分支 %s 是共享/默认分支，不能直接用于缺陷修复，请填写已有功能分支", branch)
+			}
+		}
 		exists, err := e.repairBranchExists(ctx, userID, rc, remote, branch)
 		if err != nil {
-			return fmt.Errorf("校验分支 %s 失败：%w", branch, err)
+			// 无法确认（网络/凭证）时不误拦截，交给执行机 checkout 强校验；仅明确“不存在”时报错。
+			continue
 		}
 		if !exists {
 			return fmt.Errorf("分支 %s 在仓库 %s 不存在，请确认分支名后重新填写", branch, rc.RepositoryID)

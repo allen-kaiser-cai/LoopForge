@@ -401,6 +401,12 @@ func mergeIssueEdit(v, existing domain.Issue) domain.Issue {
 	if v.BaseBranch == "" {
 		v.BaseBranch = existing.BaseBranch
 	}
+	if v.ReporterUserID == 0 {
+		v.ReporterUserID = existing.ReporterUserID
+	}
+	if v.RepositoryBranches == nil {
+		v.RepositoryBranches = existing.RepositoryBranches
+	}
 	if v.Kind == "" {
 		v.Kind = existing.Kind
 	}

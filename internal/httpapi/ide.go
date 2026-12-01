@@ -222,6 +222,10 @@ func (h *ideHandlers) branch(c *gin.Context) {
 		c.JSON(http.StatusForbidden, map[string]string{"error": "任务不存在或无权操作"})
 		return
 	}
+	if t.NodeID != "design" || (t.Status != "waiting" && t.Status != "requested") {
+		c.JSON(http.StatusConflict, map[string]string{"error": "只有设计任务在提交前可以设置修复分支"})
+		return
+	}
 	var body struct {
 		Branches map[string]string `json:"branches"`
 	}
@@ -234,13 +238,23 @@ func (h *ideHandlers) branch(c *gin.Context) {
 	}
 	issue, _ := h.repo.Issue(t.IssueID)
 	allowed := map[string]string{}
-	for _, rid := range issue.RepositoryIDs {
+	for _, rid := range issue.EffectiveRepositoryIDs() {
 		if rc, ok := h.repo.Repository(rid); ok {
 			allowed[strings.ToLower(rc.Name)] = rid
 			allowed[strings.ToLower(rid)] = rid
 		}
 	}
 	cleaned := map[string]string{}
+	if priorRaw := t.ArtifactList()["repair-branches"]; priorRaw != "" {
+		var prior map[string]string
+		if json.Unmarshal([]byte(priorRaw), &prior) == nil {
+			for id, branch := range prior {
+				if _, ok := allowed[strings.ToLower(id)]; ok {
+					cleaned[id] = branch
+				}
+			}
+		}
+	}
 	for key, branch := range body.Branches {
 		key = strings.TrimSpace(key)
 		branch = strings.TrimSpace(branch)

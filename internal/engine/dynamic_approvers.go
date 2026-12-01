@@ -18,6 +18,8 @@ func (e *Engine) resolvedApprovers(run domain.Run, node domain.WorkflowNode) []s
 			}
 			if submitter != "" {
 				out = append(out, submitter)
+			} else {
+				out = append(out, "$submitter-unresolved")
 			}
 			continue
 		}

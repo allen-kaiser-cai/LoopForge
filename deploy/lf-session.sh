@@ -26,7 +26,7 @@ case "${1:-}" in
   sessions) tmux ls 2>/dev/null | grep '^lf-' || echo "没有正在进行的交互会话" ;;
   branch)
     repo=""; br=""
-    while [ $# -gt 0 ]; do case "$1" in --repo) repo="${2:-}"; shift 2;; --branch) br="${2:-}"; shift 2;; *) shift;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in --repo) repo="${2:-}"; shift; [ $# -gt 0 ] && shift;; --branch) br="${2:-}"; shift; [ $# -gt 0 ] && shift;; *) shift;; esac; done
     if [ -z "$repo" ] || [ -z "$br" ]; then echo "用法：lf-session branch --repo <仓库名> --branch <分支名>" >&2; exit 1; fi
     ws=$(find_ws)
     if [ -z "$ws" ]; then echo "未找到交互工作区（.agentflow/interactive），请 cd 到运行工作区后重试" >&2; exit 1; fi
@@ -50,7 +50,7 @@ PY
       exit 1
     fi
     shift; dec=""; note=""; target=""; assignee=""
-    while [ $# -gt 0 ]; do case "$1" in --decision) dec="${2:-}"; shift 2;; --note) note="${2:-}"; shift 2;; --target) target="${2:-}"; shift 2;; --assignee) assignee="${2:-}"; shift 2;; *) shift;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in --decision) dec="${2:-}"; shift; [ $# -gt 0 ] && shift;; --note) note="${2:-}"; shift; [ $# -gt 0 ] && shift;; --target) target="${2:-}"; shift; [ $# -gt 0 ] && shift;; --assignee) assignee="${2:-}"; shift; [ $# -gt 0 ] && shift;; *) shift;; esac; done
     ws=$(find_ws)
     if [ -z "$ws" ]; then echo "未找到交互工作区（.agentflow/interactive），请 cd 到 ~/.agentflow-runner/workspace/runs/<runId>/workspace 后重试" >&2; exit 1; fi
     if [ -z "$dec" ]; then
@@ -59,7 +59,7 @@ PY
       if [ "$c" = "1" ]; then dec=pass; else dec=rework; fi
       read -r -p "备注（可空）: " note
     fi
-    python3 - "$ws" "$dec" "$note" <<'PY'
+    python3 - "$ws" "$dec" "$note" "$target" "$assignee" <<'PY'
 import json,os,sys
 ws,dec,note=sys.argv[1],sys.argv[2],sys.argv[3]
 target=sys.argv[4] if len(sys.argv)>4 else ""
