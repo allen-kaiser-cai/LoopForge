@@ -94,6 +94,14 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 		}
 	}
 	if len(choices) == 0 {
+		// 返工/重跑设计时允许复用工作项上已保存的分支。
+		for _, rc := range run.RepositoryContexts() {
+			if b := strings.TrimSpace(issue.WorkBranchForRepository(rc.RepositoryID)); b != "" {
+				choices[rc.RepositoryID] = b
+			}
+		}
+	}
+	if len(choices) == 0 {
 		return fmt.Errorf("本缺陷为测试环境缺陷，请在提交设计前填写原需求开发分支：IDE 使用 MCP 工具 ide_branch_set，终端使用命令 lf-session branch --repo <仓库名> --branch <分支名>")
 	}
 	// 仓库名 → ID
@@ -159,7 +167,7 @@ func (e *Engine) designRepairBranchInstruction() string {
 	return "\n\n# 测试环境修复分支（必填）\n\n" +
 		"本缺陷为测试环境缺陷，必须使用原需求的已有开发分支，不允许新建分支或从 master 重建。\n\n" +
 		"提交设计前请先填写修复分支（每个仓库一条）：\n\n" +
-		"IDE 模式：调用 MCP 工具 `ide_branch_set`，参数 `{taskId, branches: {仓库名: 分支名}}`。\n\n" +
+		"IDE 模式：调用 MCP 工具 `ide_branch_set`，参数 `{\"path\":{\"id\":\"<taskId>\"},\"body\":{\"branches\":{\"<仓库名>\":\"<分支名>\"}}}`。\n\n" +
 		"终端模式：执行 `lf-session branch --repo <仓库名> --branch <分支名>`，可多次执行。\n\n" +
 		"未填写分支时设计提交会被拒绝。\n"
 }

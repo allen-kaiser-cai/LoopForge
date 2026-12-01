@@ -29,10 +29,16 @@ func (e *Engine) runIDEInteractive(ctx context.Context, run domain.Run, node dom
 		branch = strings.TrimSpace(repos[0].WorkBranch)
 	}
 	taskID := ideTaskID(run.ID, node.ID)
+	note := ""
+	if node.ID == "design" {
+		if issue, ok := e.repo.Issue(run.ExecutionContext.IssueID); ok && issueIsTestScope(issue) && strings.TrimSpace(branch) == "" {
+			note = "请先设置修复分支：调用 MCP 工具 ide_branch_set，参数 {\"path\":{\"id\":\"" + taskID + "\"},\"body\":{\"branches\":{\"<仓库名>\":\"<分支名>\"}}}，然后再提交设计。分支必须是原需求的已有开发分支。"
+		}
+	}
 	task := &repo.IDETask{
 		ID: taskID, RunID: run.ID, NodeID: node.ID,
 		ProjectID: run.ExecutionContext.ProjectID, IssueID: run.ExecutionContext.IssueID,
-		UserID: userID, Status: "waiting", BranchName: branch, Artifacts: json.RawMessage("{}"),
+		UserID: userID, Status: "waiting", BranchName: branch, Note: note, Artifacts: json.RawMessage("{}"),
 	}
 	if err := e.repo.CreateIDETask(*task); err != nil {
 		return "", fmt.Errorf("create ide task: %w", err)
