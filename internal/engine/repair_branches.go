@@ -1,0 +1,165 @@
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"agentflow/internal/domain"
+)
+
+var productionIssueMarkers = []string{"线上bug", "线上BUG", "线上问题", "生产环境", "线上环境"}
+
+// issueIsTestScope 判断缺陷是否属于测试环境缺陷（非线上）。
+func issueIsTestScope(issue domain.Issue) bool {
+	text := issue.Title + "\n" + issue.Description
+	for _, m := range productionIssueMarkers {
+		if strings.Contains(text, m) {
+			return false
+		}
+	}
+	return true
+}
+
+type repairBranchChoice struct {
+	Repository   string `json:"repository"`
+	RepositoryID string `json:"repositoryId,omitempty"`
+	Branch       string `json:"branch"`
+}
+
+// readRepairBranchChoices 从设计工作区读取开发填写的修复分支。
+// 支持 IDE 产物与终端模板写入的多种路径/格式。
+func readRepairBranchChoices(workspace string) map[string]string {
+	out := map[string]string{}
+	candidates := []string{
+		filepath.Join(workspace, "repair-branches"),
+		filepath.Join(workspace, "repair-branches.json"),
+		filepath.Join(workspace, ".agentflow", "inputs", "repair-branches.json"),
+		filepath.Join(workspace, ".agentflow", "interactive", "repair-branches.json"),
+	}
+	for _, path := range candidates {
+		raw, err := os.ReadFile(path)
+		if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+			continue
+		}
+		var direct map[string]string
+		if json.Unmarshal(raw, &direct) == nil && len(direct) > 0 {
+			for k, v := range direct {
+				if strings.TrimSpace(v) != "" {
+					out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+				}
+			}
+			continue
+		}
+		var choices []repairBranchChoice
+		if json.Unmarshal(raw, &choices) == nil {
+			for _, c := range choices {
+				key := strings.TrimSpace(c.RepositoryID)
+				if key == "" {
+					key = strings.TrimSpace(c.Repository)
+				}
+				if key != "" && strings.TrimSpace(c.Branch) != "" {
+					out[key] = strings.TrimSpace(c.Branch)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// applyDesignRepairBranches 把设计阶段填写的修复分支写入工作项与运行快照。
+func (e *Engine) applyDesignRepairBranches(runID string, workspace string, output string) error {
+	run, ok := e.repo.RunState(runID)
+	if !ok {
+		return nil
+	}
+	issueID := strings.TrimSpace(run.ExecutionContext.IssueID)
+	if issueID == "" {
+		return nil
+	}
+	issue, ok := e.repo.Issue(issueID)
+	if !ok || !issueIsTestScope(issue) {
+		return nil
+	}
+	choices := readRepairBranchChoices(workspace)
+	if len(choices) == 0 {
+		if i := strings.Index(output, "BRANCHES_JSON:"); i >= 0 {
+			raw := strings.TrimSpace(strings.SplitN(output[i+len("BRANCHES_JSON:"):], "\n", 2)[0])
+			var parsed map[string]string
+			if json.Unmarshal([]byte(raw), &parsed) == nil {
+				choices = parsed
+			}
+		}
+	}
+	if len(choices) == 0 {
+		return fmt.Errorf("本缺陷为测试环境缺陷，请在提交设计前填写原需求开发分支：IDE 使用 MCP 工具 ide_branch_set，终端使用命令 lf-session branch --repo <仓库名> --branch <分支名>")
+	}
+	// 仓库名 → ID
+	byName := map[string]string{}
+	for _, r := range e.repo.Repositories() {
+		byName[strings.ToLower(strings.TrimSpace(r.Name))] = r.ID
+	}
+	branches := map[string]string{}
+	for key, branch := range choices {
+		id := key
+		if mapped, found := byName[strings.ToLower(key)]; found {
+			id = mapped
+		}
+		branches[id] = branch
+	}
+	// 校验运行涉及的仓库都补齐
+	repos := run.RepositoryContexts()
+	missing := []string{}
+	for _, rc := range repos {
+		if strings.TrimSpace(branches[rc.RepositoryID]) == "" {
+			missing = append(missing, rc.RepositoryID)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("以下仓库还未填写修复分支：%s", strings.Join(missing, ", "))
+	}
+	// 写工作项
+	if _, err := e.repo.PatchIssue(issueID, func(cur *domain.Issue) error {
+		if cur.RepositoryBranches == nil {
+			cur.RepositoryBranches = map[string]string{}
+		}
+		for id, branch := range branches {
+			cur.RepositoryBranches[id] = branch
+		}
+		if len(repos) == 1 {
+			cur.BaseBranch = branches[repos[0].RepositoryID]
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	// 写运行快照
+	for i := range run.Repositories {
+		if branch := strings.TrimSpace(branches[run.Repositories[i].RepositoryID]); branch != "" {
+			run.Repositories[i].WorkBranch = branch
+			run.Repositories[i].ReadOnly = false
+			run.Repositories[i].CreateNewWorkBranch = false
+			run.Repositories[i].RequireExistingWorkBranch = true
+		}
+	}
+	if run.Repository.RepositoryID != "" {
+		if branch := strings.TrimSpace(branches[run.Repository.RepositoryID]); branch != "" {
+			run.Repository.WorkBranch = branch
+			run.Repository.ReadOnly = false
+			run.Repository.CreateNewWorkBranch = false
+			run.Repository.RequireExistingWorkBranch = true
+		}
+	}
+	return e.repo.PutRun(run)
+}
+
+func (e *Engine) designRepairBranchInstruction() string {
+	return "\n\n# 测试环境修复分支（必填）\n\n" +
+		"本缺陷为测试环境缺陷，必须使用原需求的已有开发分支，不允许新建分支或从 master 重建。\n\n" +
+		"提交设计前请先填写修复分支（每个仓库一条）：\n\n" +
+		"IDE 模式：调用 MCP 工具 `ide_branch_set`，参数 `{taskId, branches: {仓库名: 分支名}}`。\n\n" +
+		"终端模式：执行 `lf-session branch --repo <仓库名> --branch <分支名>`，可多次执行。\n\n" +
+		"未填写分支时设计提交会被拒绝。\n"
+}

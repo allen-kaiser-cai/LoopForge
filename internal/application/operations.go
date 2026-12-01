@@ -105,6 +105,7 @@ func PublicOperations() []Operation {
 		{Name: "ide_tasks_list", Description: "List my IDE interactive tasks (design/coding) assigned to the current account", Method: "GET", Path: "/api/ide/tasks", ReadOnly: true},
 		{Name: "ide_task_get", Description: "Read one IDE interactive task with requirements, repositories, branch and required artifacts", Method: "GET", Path: "/api/ide/tasks/{id}", ReadOnly: true},
 		{Name: "ide_artifact_put", Description: "Upload an artifact (e.g. solution.md) for an IDE interactive task. Body: {name, content}", Method: "POST", Path: "/api/ide/tasks/{id}/artifacts"},
+		{Name: "ide_branch_set", Description: "Set the existing development branches for an IDE design task. Body: {branches: {repositoryNameOrId: branch}}", Method: "POST", Path: "/api/ide/tasks/{id}/branch"},
 		{Name: "ide_submit_request", Description: "Request submit for an IDE interactive task. Body: {decision: pass|rework, note}. The responsible person must confirm before it takes effect", Method: "POST", Path: "/api/ide/tasks/{id}/request-submit"},
 		{Name: "ide_submit_confirm", Description: "Confirm submit with the token sent to the responsible person. Body: {token}", Method: "POST", Path: "/api/ide/tasks/{id}/confirm"},
 		{Name: "runs_artifact_get", Description: "Read an immutable Run artifact", Method: "GET", Path: "/api/runs/{id}/artifacts/{artifactId}", ReadOnly: true},

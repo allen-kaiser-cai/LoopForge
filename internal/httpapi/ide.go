@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -208,4 +209,59 @@ func (h *ideHandlers) interactiveMode(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, map[string]string{"mode": strings.ToLower(strings.TrimSpace(body.Mode))})
+}
+
+// POST /api/ide/tasks/:id/branch  {branches: {仓库名或ID: 分支名}}
+func (h *ideHandlers) branch(c *gin.Context) {
+	uid, ok := h.current(c)
+	if !ok {
+		return
+	}
+	t, found := h.repo.IDETask(c.Param("id"))
+	if !found || t.UserID != uid {
+		c.JSON(http.StatusForbidden, map[string]string{"error": "任务不存在或无权操作"})
+		return
+	}
+	var body struct {
+		Branches map[string]string `json:"branches"`
+	}
+	if !decode(c, &body) {
+		return
+	}
+	if len(body.Branches) == 0 {
+		c.JSON(http.StatusBadRequest, map[string]string{"error": "branches 不能为空"})
+		return
+	}
+	issue, _ := h.repo.Issue(t.IssueID)
+	allowed := map[string]string{}
+	for _, rid := range issue.RepositoryIDs {
+		if rc, ok := h.repo.Repository(rid); ok {
+			allowed[strings.ToLower(rc.Name)] = rid
+			allowed[strings.ToLower(rid)] = rid
+		}
+	}
+	cleaned := map[string]string{}
+	for key, branch := range body.Branches {
+		key = strings.TrimSpace(key)
+		branch = strings.TrimSpace(branch)
+		if branch == "" {
+			continue
+		}
+		id, ok := allowed[strings.ToLower(key)]
+		if !ok {
+			c.JSON(http.StatusBadRequest, map[string]string{"error": "仓库不在本任务范围内：" + key})
+			return
+		}
+		cleaned[id] = branch
+	}
+	if len(cleaned) == 0 {
+		c.JSON(http.StatusBadRequest, map[string]string{"error": "请提供至少一个仓库的分支"})
+		return
+	}
+	data, _ := json.Marshal(cleaned)
+	if err := h.repo.PutIDETaskArtifact(t.ID, "repair-branches", string(data)); err != nil {
+		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, map[string]any{"ok": true, "branches": cleaned})
 }

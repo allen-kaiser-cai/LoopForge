@@ -620,6 +620,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/ide/tasks", api.ide.tasks)
 	g.GET("/api/ide/tasks/:id", api.ide.task)
 	g.POST("/api/ide/tasks/:id/artifacts", api.ide.artifact)
+	g.POST("/api/ide/tasks/:id/branch", api.ide.branch)
 	g.POST("/api/ide/tasks/:id/request-submit", api.ide.requestSubmit)
 	g.GET("/api/ide/tasks/:id/confirm", api.ide.confirm)
 	g.POST("/api/ide/tasks/:id/confirm", api.ide.confirm)

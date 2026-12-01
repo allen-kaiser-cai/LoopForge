@@ -889,6 +889,11 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if warning := knowledgeSkippedWarning(agent, assets); warning != "" {
 				warnMCPSkipped(warning)
 			}
+			if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") {
+				if issue, found := e.repo.Issue(strings.TrimSpace(current.ExecutionContext.IssueID)); found && issueIsTestScope(issue) {
+					prompt += e.designRepairBranchInstruction()
+				}
+			}
 			options := runtime.InvocationOptions{
 				Interactive: node.Interactive, RunID: runID, NodeID: node.ID, ResumeSessionID: resumeSessionID, Repositories: current.RepositoryContexts()}
 			options.DisableBrowser = current.ExecutionContext.IsEvolutionReplay()
@@ -1263,6 +1268,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	if repoErr := e.applyDesignRepoBinding(runID, effectiveNode, sb.Workspace()); repoErr != nil {
 		failNode(repoErr, nodeRejects(node))
 		return
+	}
+	if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") {
+		if branchErr := e.applyDesignRepairBranches(runID, sb.Workspace(), output); branchErr != nil {
+			failNode(branchErr, nodeRejects(node))
+			return
+		}
 	}
 	if !shouldCommitNodeOutcome(current, current.Nodes[node.ID], executionGeneration, executionAttempt, true) {
 		return

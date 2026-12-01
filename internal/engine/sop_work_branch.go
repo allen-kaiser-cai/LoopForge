@@ -46,8 +46,18 @@ func (e *Engine) assignSOPWorkBranches(ctx context.Context, ec domain.TelemetryC
 		}
 		return defaultWorkBranch(ec.IssueNumber, issueID, now)
 	})
+	testScope := false
+	if issue, found := getIssue(); found {
+		testScope = issueIsTestScope(issue)
+	}
 	for i := range repositories {
 		repository := &repositories[i]
+		if testScope && strings.TrimSpace(repository.WorkBranch) == "" &&
+			!repository.RequireExistingWorkBranch && !repository.CreateNewWorkBranch {
+			// 测试环境缺陷在设计阶段由开发填写已有开发分支，此时不生成新分支。
+			repository.ReadOnly = true
+			continue
+		}
 		if repository.ReadOnly || repository.AlignOnly || repository.RequireExistingWorkBranch ||
 			repository.CreateNewWorkBranch || strings.TrimSpace(repository.WorkBranch) != "" {
 			continue

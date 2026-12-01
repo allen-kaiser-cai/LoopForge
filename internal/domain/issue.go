@@ -19,6 +19,8 @@ type Issue struct {
 	AssigneeType   string `json:"assigneeType,omitempty"` // member, agent
 	AssigneeID     string `json:"assigneeId,omitempty"`
 	AssigneeUserID int64  `json:"assigneeUserId,omitempty"`
+	// ReporterUserID 是缺陷提交人（禅道 openedBy 对应的平台用户），用于动态审批人。
+	ReporterUserID int64  `json:"reporterUserId,omitempty"`
 	WorkflowID     string `json:"workflowId,omitempty"`
 	// PlaybookID is which named project combo this requirement uses.
 	PlaybookID string `json:"playbookId,omitempty"`

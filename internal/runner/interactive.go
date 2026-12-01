@@ -23,6 +23,8 @@ type interactiveSubmit struct {
 	Target string `json:"target,omitempty"`
 	// Assignee 为 rework 时指定的改派账号（login），优先于 Target。
 	Assignee string `json:"assignee,omitempty"`
+	// Branches 为测试环境缺陷在设计阶段填写的修复分支（仓库名 → 分支）。
+	Branches map[string]string `json:"branches,omitempty"`
 }
 
 // executeInteractiveInvocation 在 tmux 会话里以交互方式启动 Agent CLI，
@@ -175,6 +177,13 @@ func (d *Daemon) executeInteractiveInvocation(ctx context.Context, task domain.R
 		reason = "人工在交互会话中提交"
 	}
 	gate := map[string]any{"decision": decision, "reason": reason, "summary": reason, "findings": []any{}}
+	if len(submitted.Branches) > 0 {
+		gate["branches"] = submitted.Branches
+		branchData, _ := json.Marshal(submitted.Branches)
+		branchPath := filepath.Join(workspace, ".agentflow", "interactive", "repair-branches.json")
+		_ = os.MkdirAll(filepath.Dir(branchPath), 0o755)
+		_ = os.WriteFile(branchPath, branchData, 0o644)
+	}
 	if assignee := strings.TrimSpace(submitted.Assignee); assignee != "" {
 		gate["assignee"] = assignee
 		reason = strings.TrimSpace(reason) + " [改派账号:" + assignee + "]"
@@ -201,7 +210,13 @@ func (d *Daemon) executeInteractiveInvocation(ctx context.Context, task domain.R
 		}
 		return execResult{status: domain.RunnerTaskSuccess, exitCode: 0, result: "人工提交：需要返工（" + reason + "）" + marker}
 	}
-	return execResult{status: domain.RunnerTaskSuccess, exitCode: 0, result: "人工提交：通过（" + reason + "）"}
+	result := "人工提交：通过（" + reason + "）"
+	if len(submitted.Branches) > 0 {
+		if data, err := json.Marshal(submitted.Branches); err == nil {
+			result += "\nBRANCHES_JSON:" + string(data)
+		}
+	}
+	return execResult{status: domain.RunnerTaskSuccess, exitCode: 0, result: result}
 }
 
 func interactiveSessionName(runID, nodeID string) string {

@@ -52,9 +52,10 @@ func (h *runsHandlers) pendingApprovals(c *gin.Context) {
 				break
 			}
 		}
-		allowed := len(node.Approvers) == 0 || user.IsPlatformAdmin
+		approvers := h.resolvedApprovers(view, node)
+		allowed := len(approvers) == 0 || user.IsPlatformAdmin
 		if !allowed {
-			for _, want := range node.Approvers {
+			for _, want := range approvers {
 				if strings.EqualFold(strings.TrimSpace(want), user.LoginName) {
 					allowed = true
 					break
@@ -71,8 +72,8 @@ func (h *runsHandlers) pendingApprovals(c *gin.Context) {
 			"nodeId":        nodeID,
 			"nodeName":      node.Name,
 			"approverLabel": node.ApproverLabel,
-			"approvers":     node.Approvers,
-			"adminBypass":   user.IsPlatformAdmin && !containsLogin(node.Approvers, user.LoginName),
+			"approvers":     approvers,
+			"adminBypass":   user.IsPlatformAdmin && !containsLogin(approvers, user.LoginName),
 			"waitingSince":  nodeStatus,
 			"createdAt":     view.CreatedAt,
 		})
@@ -87,4 +88,27 @@ func containsLogin(list []string, login string) bool {
 		}
 	}
 	return false
+}
+
+// resolvedApprovers 展开 "$submitter"（缺陷提交人）占位符。
+func (h *runsHandlers) resolvedApprovers(view domain.Run, node domain.WorkflowNode) []string {
+	out := make([]string, 0, len(node.Approvers))
+	submitter := ""
+	for _, want := range node.Approvers {
+		if strings.EqualFold(strings.TrimSpace(want), "$submitter") {
+			if submitter == "" {
+				if issue, ok := h.repo.Issue(view.ExecutionContext.IssueID); ok && issue.ReporterUserID > 0 {
+					if u, ok := h.repo.User(issue.ReporterUserID); ok {
+						submitter = u.LoginName
+					}
+				}
+			}
+			if submitter != "" {
+				out = append(out, submitter)
+			}
+			continue
+		}
+		out = append(out, want)
+	}
+	return out
 }
