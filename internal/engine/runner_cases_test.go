@@ -97,18 +97,18 @@ func TestRunnerCallbacksPathsBindingsAndReconnect(t *testing.T) {
 	}
 	bindRunnerRepositories(nil, run, "", "")
 
-	if err := e.requireRunnerProvider("missing", "codex"); err == nil {
+	if err := e.requireRunnerProvider("missing", "codex", false); err == nil {
 		t.Fatal("missing runner accepted")
 	}
 	cvERunner(t, e, "offline", domain.RunnerStatusOffline, "codex")
-	if err := e.requireRunnerProvider("offline", "codex"); err == nil {
+	if err := e.requireRunnerProvider("offline", "codex", false); err == nil {
 		t.Fatal("offline runner accepted")
 	}
 	cvERunner(t, e, "online", domain.RunnerStatusOnline, "terminal", "codex")
-	if err := e.requireRunnerProvider("online", "claude-code"); err == nil {
+	if err := e.requireRunnerProvider("online", "claude-code", false); err == nil {
 		t.Fatal("unsupported provider accepted")
 	}
-	if err := e.requireRunnerProvider("online", "codex"); err != nil {
+	if err := e.requireRunnerProvider("online", "codex", false); err != nil {
 		t.Fatal(err)
 	}
 	reconnect := cvERunnerRun("reconnect", "missing")
