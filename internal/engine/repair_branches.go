@@ -13,13 +13,27 @@ import (
 	"agentflow/internal/gitwork"
 )
 
-var productionIssueMarkers = []string{"线上bug", "线上BUG", "线上问题", "生产环境", "线上环境"}
+var productionIssueMarkers = []string{"线上bug", "线上问题", "生产环境", "线上环境"}
 
 // issueIsTestScope 判断缺陷是否属于测试环境缺陷（非线上）。
 func issueIsTestScope(issue domain.Issue) bool {
-	text := issue.Title + "\n" + issue.Description
-	for _, m := range productionIssueMarkers {
+	if strings.EqualFold(strings.TrimSpace(issue.Kind), "requirement") {
+		return false
+	}
+	text := strings.ToLower(issue.Title + "\n" + issue.Description)
+	// 显式标记优先，与 chain.py 的 delivery_scope 保持一致。
+	for _, m := range []string{"[仅测试环境]", "deliveryscope=test"} {
 		if strings.Contains(text, m) {
+			return true
+		}
+	}
+	for _, m := range []string{"[生产上线]", "deliveryscope=production", "【线上", "「线上"} {
+		if strings.Contains(text, strings.ToLower(m)) {
+			return false
+		}
+	}
+	for _, m := range productionIssueMarkers {
+		if strings.Contains(text, strings.ToLower(m)) {
 			return false
 		}
 	}
@@ -95,40 +109,48 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 			raw := strings.TrimSpace(strings.SplitN(output[i+len("BRANCHES_JSON:"):], "\n", 2)[0])
 			parsed := map[string]string{}
 			if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
-				choices = parsed
+				for k, v := range parsed {
+					if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+						choices[strings.TrimSpace(k)] = strings.TrimSpace(v)
+					}
+				}
 			}
 		}
 	}
 	if choices == nil {
 		choices = map[string]string{}
 	}
-	// 返工/重跑时按仓库合并工作项已保存的分支。
-	for _, rc := range run.RepositoryContexts() {
-		if strings.TrimSpace(choices[rc.RepositoryID]) == "" {
-			if b := strings.TrimSpace(issue.WorkBranchForRepository(rc.RepositoryID)); b != "" {
-				choices[rc.RepositoryID] = b
-			}
+	// 仓库名 → ID（项目 ID 为空时不过滤，避免名称无法解析）
+	byName := map[string]string{}
+	projectID := strings.TrimSpace(run.ExecutionContext.ProjectID)
+	if projectID == "" {
+		if issueProject := strings.TrimSpace(issue.ProjectID); issueProject != "" {
+			projectID = issueProject
 		}
 	}
-	if len(choices) == 0 {
-		return fmt.Errorf("本缺陷为测试环境缺陷，请在提交设计前填写原需求开发分支：IDE 使用 MCP 工具 ide_branch_set，终端使用命令 lf-session branch --repo <仓库名> --branch <分支名>")
-	}
-	// 仓库名 → ID
-	byName := map[string]string{}
 	for _, r := range e.repo.Repositories() {
-		if r.ProjectID != "" && r.ProjectID != run.ExecutionContext.ProjectID {
+		if projectID != "" && r.ProjectID != "" && r.ProjectID != projectID {
 			continue
 		}
 		byName[strings.ToLower(strings.TrimSpace(r.Name))] = r.ID
 	}
-	branches := map[string]string{}
+	// 先把名称键统一成仓库 ID，显式输入优先于已存分支。
+	explicit := map[string]string{}
 	for key, branch := range choices {
 		id := key
 		if mapped, found := byName[strings.ToLower(key)]; found {
 			id = mapped
 		}
-		branches[id] = branch
+		explicit[id] = branch
 	}
+	for _, rc := range run.RepositoryContexts() {
+		if strings.TrimSpace(explicit[rc.RepositoryID]) == "" {
+			if b := strings.TrimSpace(issue.WorkBranchForRepository(rc.RepositoryID)); b != "" {
+				explicit[rc.RepositoryID] = b
+			}
+		}
+	}
+	branches := explicit
 	// 校验运行涉及的仓库都补齐
 	repos := run.RepositoryContexts()
 	missing := []string{}
@@ -210,8 +232,11 @@ func (e *Engine) validateRepairBranches(ctx context.Context, run domain.Run, bra
 		if remote == "" {
 			return fmt.Errorf("仓库 %s 未配置远端地址，无法校验分支 %s", rc.RepositoryID, branch)
 		}
+		if !domain.ValidNewWorkBranchName(branch) {
+			return fmt.Errorf("分支名 %s 格式不合法", branch)
+		}
 		definition, _ := e.repo.Repository(rc.RepositoryID)
-		for _, shared := range []string{definition.DefaultBranch, definition.IntegrateBranch, "master", "main"} {
+		for _, shared := range []string{definition.DefaultBranch, definition.IntegrateBranch, rc.DefaultBranch, rc.IntegrateBranch, "master", "main"} {
 			if strings.TrimSpace(shared) != "" && strings.EqualFold(branch, strings.TrimSpace(shared)) {
 				return fmt.Errorf("分支 %s 是共享/默认分支，不能直接用于缺陷修复，请填写已有功能分支", branch)
 			}

@@ -64,6 +64,9 @@ func PushWorkBranch(ctx context.Context, workspace, branch, message string) (str
 // deleting or changing the remote between fetch and push cannot recreate it
 // or overwrite somebody else's history.
 func PushExistingWorkBranch(ctx context.Context, workspace, branch, message string) (string, error) {
+	if branch == "master" || branch == "main" {
+		return "", fmt.Errorf("拒绝直接向共享分支 %s 推送", branch)
+	}
 	return pushWorkBranch(ctx, workspace, branch, message, true)
 }
 
