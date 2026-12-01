@@ -339,3 +339,27 @@ func IsNonFastForward(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "non-fast-forward") || strings.Contains(msg, "fetch first") || strings.Contains(msg, "[rejected]")
 }
+
+// RemoteBranchExists reports whether refs/heads/<branch> exists on the remote.
+func RemoteBranchExists(ctx context.Context, remote, branch string) (bool, error) {
+	if err := ValidateRemoteURL(remote, true); err != nil {
+		return false, err
+	}
+	workspace, err := os.MkdirTemp("", "loopforge-branch-exists-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(workspace)
+	out, err := Watch(ctx, workspace, procwatch.Options{Label: "校验修复分支"}, "ls-remote", "--heads", "--", remote, "refs/heads/"+branch)
+	if err != nil {
+		return false, fmt.Errorf("无法确认远端分支 %s 是否存在：%w", branch, err)
+	}
+	ref := "refs/heads/" + branch
+	for _, line := range strings.Split(out, "\n") {
+		_, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if ok && name == ref {
+			return true, nil
+		}
+	}
+	return false, nil
+}

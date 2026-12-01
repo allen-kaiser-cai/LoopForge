@@ -1,13 +1,16 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agentflow/internal/domain"
+	"agentflow/internal/gitwork"
 )
 
 var productionIssueMarkers = []string{"线上bug", "线上BUG", "线上问题", "生产环境", "线上环境"}
@@ -128,6 +131,9 @@ func (e *Engine) applyDesignRepairBranches(runID string, workspace string, outpu
 	if len(missing) > 0 {
 		return fmt.Errorf("以下仓库还未填写修复分支：%s", strings.Join(missing, ", "))
 	}
+	if err := e.validateRepairBranches(context.Background(), run, branches); err != nil {
+		return err
+	}
 	// 写工作项
 	if _, err := e.repo.PatchIssue(issueID, func(cur *domain.Issue) error {
 		if cur.RepositoryBranches == nil {
@@ -170,4 +176,48 @@ func (e *Engine) designRepairBranchInstruction() string {
 		"IDE 模式：调用 MCP 工具 `ide_branch_set`，参数 `{\"path\":{\"id\":\"<taskId>\"},\"body\":{\"branches\":{\"<仓库名>\":\"<分支名>\"}}}`。\n\n" +
 		"终端模式：执行 `lf-session branch --repo <仓库名> --branch <分支名>`，可多次执行。\n\n" +
 		"未填写分支时设计提交会被拒绝。\n"
+}
+
+// validateRepairBranches 校验开发填写的分支在远端真实存在。
+func (e *Engine) validateRepairBranches(ctx context.Context, run domain.Run, branches map[string]string) error {
+	userID := run.ExecutionContext.ResponsibleUserID
+	for _, rc := range run.RepositoryContexts() {
+		branch := strings.TrimSpace(branches[rc.RepositoryID])
+		if branch == "" {
+			continue
+		}
+		remote := repositoryCheckoutRemote(rc)
+		if remote == "" {
+			return fmt.Errorf("仓库 %s 未配置远端地址，无法校验分支 %s", rc.RepositoryID, branch)
+		}
+		exists, err := e.repairBranchExists(ctx, userID, rc, remote, branch)
+		if err != nil {
+			return fmt.Errorf("校验分支 %s 失败：%w", branch, err)
+		}
+		if !exists {
+			return fmt.Errorf("分支 %s 在仓库 %s 不存在，请确认分支名后重新填写", branch, rc.RepositoryID)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) repairBranchExists(ctx context.Context, userID int64, rc domain.RepositoryContext, remote, branch string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	ctx = withRepositoryGit(ctx, rc)
+	if gitwork.UsesSSH(ctx) {
+		ctx = gitwork.WithSSHKeys(e.withSSHKnownHosts(ctx), e.repo.GitSSHKeysForRemotes(userID, []string{remote}))
+	} else if endpoint, ok := gitwork.GitHTTPRemoteEndpoint(remote); ok {
+		if endpoint.Scheme == "http" {
+			if allowed, err := e.repo.PlatformGitHTTPHostAuthorized(ctx, endpoint.Authority); err != nil || !allowed {
+				return false, fmt.Errorf("内部 Git 主机未授权")
+			}
+		}
+		if credential, ok := e.repo.GitHTTPCredentialForHost(ctx, userID, endpoint.Scope()); ok {
+			ctx = gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
+				endpoint.Scope(): {Username: credential.GitUsername(), Token: credential.Token},
+			})
+		}
+	}
+	return gitwork.RemoteBranchExists(ctx, remote, branch)
 }
