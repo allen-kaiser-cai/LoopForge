@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,8 +63,20 @@ func (h *ideHandlers) task(c *gin.Context) {
 		"issueTitle": issue.Title, "issueDescription": issue.Description,
 		"repositories": repos, "artifacts": t.ArtifactList(),
 	}
+	requiredArtifacts := []map[string]string{}
+	if view, ok := h.repo.RunView(t.RunID); ok {
+		for _, n := range view.WorkflowSnapshot.Nodes {
+			if n.ID != t.NodeID {
+				continue
+			}
+			for _, c := range n.ArtifactOutputs {
+				requiredArtifacts = append(requiredArtifacts, map[string]string{"name": c.Name, "path": c.Path})
+			}
+		}
+	}
+	payload["requiredArtifacts"] = requiredArtifacts
 	if t.NodeID == "design" {
-		payload["designInstructions"] = "solution.md 必须包含 `## 涉及仓库` 一节，逐个列出实际需要改动的仓库名；平台按此绑定后续编码与发布仓库。"
+		payload["designInstructions"] = "上传产物时 name 使用 requiredArtifacts 里的 name（如 solution），文件内容写入对应 path（如 solution.md）。solution.md 必须包含 `## 涉及仓库` 一节，逐个列出实际需要改动的仓库名；平台按此绑定后续编码与发布仓库。"
 	}
 	c.JSON(http.StatusOK, payload)
 }
@@ -86,11 +99,27 @@ func (h *ideHandlers) artifact(c *gin.Context) {
 	if !decode(c, &body) {
 		return
 	}
-	if strings.TrimSpace(body.Name) == "" {
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
 		c.JSON(http.StatusBadRequest, map[string]string{"error": "name 不能为空"})
 		return
 	}
-	if err := h.repo.PutIDETaskArtifact(t.ID, body.Name, body.Content); err != nil {
+	// 兼容文档/工具里把“产物文件名”（如 solution.md）当 name 传的情况：
+	// 节点契约的 name 是 solution、path 是 solution.md，这里统一映射到契约 name。
+	if view, ok := h.repo.RunView(t.RunID); ok {
+		for _, n := range view.WorkflowSnapshot.Nodes {
+			if n.ID != t.NodeID {
+				continue
+			}
+			for _, c := range n.ArtifactOutputs {
+				if name == c.Name || name == c.Path || name == filepath.Base(c.Path) {
+					name = c.Name
+					break
+				}
+			}
+		}
+	}
+	if err := h.repo.PutIDETaskArtifact(t.ID, name, body.Content); err != nil {
 		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}

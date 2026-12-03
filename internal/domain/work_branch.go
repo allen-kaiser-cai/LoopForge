@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -171,11 +172,24 @@ func SpecWorkBranch(issue Issue, author string, now time.Time) string {
 	if name == "" {
 		name = "unknown"
 	}
-	desc := specBranchDescription(title)
-	if desc == "" {
-		desc = "未命名改动"
+	// 工单号优先：可读、稳定、不会因标题过长被截断。
+	ref := ""
+	if issue.Number > 0 {
+		ref = strconv.Itoa(issue.Number)
+	} else {
+		ref = SafeGitRefSegment(issue.ID)
 	}
-	return prefix + "-" + day + "-" + name + "-" + desc
+	if ref == "" {
+		ref = "issue"
+	}
+	if len(ref) > 16 {
+		ref = ref[:16]
+	}
+	branch := prefix + "-" + day + "-" + name + "-" + ref
+	if len(branch) > 60 {
+		branch = branch[:60]
+	}
+	return branch
 }
 
 // specBranchDescription 从需求/缺陷标题提炼分支描述：去掉禅道前缀和标点，最多 30 个字符。
