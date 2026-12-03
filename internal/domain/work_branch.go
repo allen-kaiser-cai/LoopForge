@@ -2,6 +2,8 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -152,4 +154,55 @@ func SafeGitRefSegment(value string) string {
 		return "run"
 	}
 	return result
+}
+
+// SpecWorkBranch 按《SSP 分支命名规范》生成工作分支：
+// {类型前缀}-{YYYYMMDD}-{姓名拼音}-{中文描述}
+// 类型仅四种：feature / hotfix / refactoring / optimization；bug 一律 hotfix。
+func SpecWorkBranch(issue Issue, author string, now time.Time) string {
+	prefix := "feature"
+	kind := strings.ToLower(strings.TrimSpace(issue.Kind))
+	title := strings.TrimSpace(issue.Title)
+	if kind == "bug" || strings.Contains(title, "线上bug") || strings.Contains(title, "【bug】") {
+		prefix = "hotfix"
+	}
+	day := now.In(time.FixedZone("CST", 8*3600)).Format("20060102")
+	name := strings.ToLower(strings.TrimSpace(author))
+	name = regexp.MustCompile(`[^a-z0-9]`).ReplaceAllString(name, "")
+	if name == "" {
+		name = "unknown"
+	}
+	// 工单号优先：可读、稳定、不会因标题过长被截断。
+	ref := ""
+	if issue.Number > 0 {
+		ref = strconv.Itoa(issue.Number)
+	} else {
+		ref = SafeGitRefSegment(issue.ID)
+	}
+	if ref == "" {
+		ref = "issue"
+	}
+	if len(ref) > 16 {
+		ref = ref[:16]
+	}
+	branch := prefix + "-" + day + "-" + name + "-" + ref
+	if len(branch) > 60 {
+		branch = branch[:60]
+	}
+	return branch
+}
+
+// specBranchDescription 从需求/缺陷标题提炼分支描述：去掉禅道前缀和标点，最多 30 个字符。
+func specBranchDescription(title string) string {
+	t := strings.TrimSpace(title)
+	// 去掉 [禅道#123] / 「线上bug」 / 【bug】 等前缀标记
+	t = regexp.MustCompile(`^[\[【(（][^\]】)）]{0,30}[\]】)）]\s*`).ReplaceAllString(t, "")
+	t = regexp.MustCompile(`[「」【】\[\]()（）<>《》]`).ReplaceAllString(t, "")
+	// 只保留中文、字母、数字；其他字符视为分隔
+	t = regexp.MustCompile(`[^\p{Han}A-Za-z0-9]+`).ReplaceAllString(t, "")
+	runes := []rune(t)
+	if len(runes) > 30 {
+		runes = runes[:30]
+	}
+	return string(runes)
 }
