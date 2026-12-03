@@ -56,12 +56,16 @@ func (h *ideHandlers) task(c *gin.Context) {
 			})
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{
+	payload := gin.H{
 		"id": t.ID, "runId": t.RunID, "nodeId": t.NodeID, "status": t.Status,
 		"branchName": t.BranchName, "decision": t.Decision, "note": t.Note,
 		"issueTitle": issue.Title, "issueDescription": issue.Description,
 		"repositories": repos, "artifacts": t.ArtifactList(),
-	})
+	}
+	if t.NodeID == "design" {
+		payload["designInstructions"] = "solution.md 必须包含 `## 涉及仓库` 一节，逐个列出实际需要改动的仓库名；平台按此绑定后续编码与发布仓库。"
+	}
+	c.JSON(http.StatusOK, payload)
 }
 
 // POST /api/ide/tasks/:id/artifacts  {name, content}

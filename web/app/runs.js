@@ -553,7 +553,7 @@ function gateResultCardHTML(nr){
     // gate.reason ("任务已完成") must not mask it.
     const agentOwnsFailure=gate.decision==='fail'||gate.decision==='rework';
     const reason=agentOwnsFailure?(gate.reason||nr.error||'未提供'):(nr.error||'未提供');
-    const terminalNote=agentOwnsFailure?'':`<strong>Agent 终态</strong><p>${gate.decision==='pass'?'pass：Agent 认为任务已完成，但节点客观校验未通过':'Agent 提交了 '+escapeHTML(gate.decision||'未知终态')+'，节点随后失败'}</p>`;
+    const terminalNote=agentOwnsFailure?'':`<strong>Agent 终态</strong><p>${gate.decision==='pass'?'pass：Agent 认为任务已完成，但节点客观校验未通过':'Agent 提交了 '+escapeHTML(gate.decision||'未知终态')+'，节点随后失败'}</p>${String(nr?.error||'').trim()?`<strong>校验未通过原因</strong><p>${escapeHTML(String(nr.error).trim())}</p>`:''}`;
     return `<div class="node-error"><b>执行失败</b><div class="node-error-detail"><strong>失败原因</strong><p>${escapeHTML(reason)}</p>${credentialActionHTML(reason)}${terminalNote}${gate.summary?`<strong>摘要</strong><p>${escapeHTML(gate.summary)}</p>`:''}${findings?`<ul>${findings}</ul>`:''}</div></div>`;
   }
   return nr?.error&&nr.status==='failed'?`<div class="node-error"><b>执行失败</b><pre>${escapeHTML(nr.error)}</pre>${credentialActionHTML(nr.error)}</div>`:'';

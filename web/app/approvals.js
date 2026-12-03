@@ -224,7 +224,10 @@ function failedNodeRecoveryCalloutHTML(runId,node,nr){
     const reason=agentOwnsFailure?(gate.reason||nr?.error||'未提供'):(nr?.error||'未提供');
     sections.push(`<div class="callout-section"><strong class="callout-label">失败原因</strong><p class="callout-text">${escapeHTML(reason)}</p>${credentialActionHTML(reason)}</div>`);
     if(!agentOwnsFailure){
-      const terminalNote=gate.decision==='pass'?'pass：Agent 认为任务已完成，但节点客观校验未通过':('Agent 提交了 '+escapeHTML(gate.decision||'未知终态')+'，节点随后失败');
+      const validationDetail=String(nr?.error||'').trim();
+      const terminalNote=gate.decision==='pass'
+        ? ('pass：Agent 认为任务已完成，但节点客观校验未通过' + (validationDetail?`<br><span class="callout-text">校验未通过原因：${escapeHTML(validationDetail)}</span>`:''))
+        : ('Agent 提交了 '+escapeHTML(gate.decision||'未知终态')+'，节点随后失败');
       sections.push(`<div class="callout-section"><strong class="callout-label">Agent 终态</strong><p class="callout-text">${terminalNote}</p></div>`);
     }
     if(gate.summary){
@@ -431,6 +434,7 @@ function approvalItems(){
     // 基线对齐不再等人确认：不进「待我确认」，由引擎自动合入。
     return r.workflowId!=='scheduled-baseline-align'&&r.workflowSnapshot?.id!=='scheduled-baseline-align';
   }));
+  if(state.approvalRunIds instanceof Set)return waiting.filter(r=>state.approvalRunIds.has(r.id));
   const uid=state.currentUser&&!state.currentUser.isGuest?Number(state.currentUser.id):0;
   // 登录用户只看分派给自己的流程；responsibleUserId 为 0 的历史/无主流程对所有人可见，
   // 避免升级后旧数据被藏没（可用新增的「取消流程」清理）。
@@ -438,7 +442,7 @@ function approvalItems(){
   return waiting.filter(r=>{const rid=Number(r.executionContext?.responsibleUserId||0);return rid===0||rid===uid});
 }
 // /api/bootstrap 不带 runs，首屏单独拉一次，否则徽标要等进了「待我确认」才出现。
-async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});if(Array.isArray(runs)){state.data.runs=runs;updateApprovalBadge()}}catch{}}
+async function preloadApprovalBadge(){try{const [runs,approvals]=await Promise.all([api('/api/runs',{silent:true}),api('/api/approvals',{silent:true})]);if(Array.isArray(runs)){state.data.runs=runs;state.approvalRunIds=new Set((approvals||[]).map(a=>a.runId));updateApprovalBadge()}}catch{}}
 async function cancelRunFlow(runId){
   if(!await afConfirm({title:'取消流程确认',message:'确定取消该流程？取消后将不再出现在待我确认列表，对应需求可重新派发。',confirmText:'确认取消',isDanger:true}))return;
   try{await api(`/api/runs/${encodeURIComponent(runId)}/cancel`,{method:'POST'});toast('流程已取消','ok');await renderApprovals()}catch(e){toast(e.message,'err')}
@@ -599,7 +603,7 @@ function bindApprovalMoreMenus(host){
   document.addEventListener('scroll',e=>{if(!(e.target instanceof Element&&e.target.closest('.ap-more-menu')))closeApprovalMoreMenus()},true);
 }
 async function renderApprovals(background=false){
-  if(!background){try{const [runs,tasks,issues]=await Promise.all([api('/api/runs'),api('/api/tasks'),api('/api/issues')]);state.data.runs=runs;state.data.tasks=tasks;state.data.issues=issues}catch(e){toast(e.message,'err')}}
+  if(!background){try{const [runs,tasks,issues,approvals]=await Promise.all([api('/api/runs'),api('/api/tasks'),api('/api/issues'),api('/api/approvals',{silent:true})]);state.data.runs=runs;state.data.tasks=tasks;state.data.issues=issues;state.approvalRunIds=new Set((approvals||[]).map(a=>a.runId))}catch(e){toast(e.message,'err')}}
   const items=(await Promise.all(approvalItems().map(async summary=>{
     const cached=cachedRun(summary.id);
     if(cached?.workflowSnapshot?.id && (cached.artifacts?.length||0)===(summary.artifactCount||0) &&

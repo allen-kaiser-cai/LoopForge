@@ -402,7 +402,7 @@ func (e *Engine) finishAt(id string, generation int, status, msg string) {
 		e.event(r, "", "run."+status, msg)
 		// A child LOOP shares the parent's issue; only the top-level run delivers it.
 		// Evolution replays never deliver.
-		if status == "succeeded" && r.ExecutionContext.IssueID != "" && r.ExecutionContext.ParentRunID == "" && !r.ExecutionContext.IsEvolutionReplay() {
+		if status == "succeeded" && r.ExecutionContext.IssueID != "" && r.ExecutionContext.ParentRunID == "" && !r.ExecutionContext.IsEvolutionReplay() && runDeliversIssue(*r) {
 			snapshot := *r
 			delivered, deliveredAt = &snapshot, time.Now().UTC()
 		}

@@ -41,15 +41,19 @@ func (e *Engine) applyDesignRepoBinding(runID string, node domain.WorkflowNode, 
 	if err != nil {
 		return nil
 	}
-	names := designRepoNames(string(raw))
-	if len(names) == 0 {
-		return errDesignReposMissing
-	}
 	projectRepos := []domain.Repository{}
 	for _, r := range e.repo.Repositories() {
 		if r.ProjectID == "" || r.ProjectID == run.ExecutionContext.ProjectID {
 			projectRepos = append(projectRepos, r)
 		}
+	}
+	names := designRepoNames(string(raw))
+	if len(names) == 0 {
+		// 兼容表格/正文写法：从方案正文里找出实际提到的项目仓库名。
+		names = designRepoNamesFromProject(string(raw), projectRepos)
+	}
+	if len(names) == 0 {
+		return errDesignReposMissing
 	}
 	matched := map[string]string{}
 	ids := make([]string, 0, len(names))
@@ -124,4 +128,18 @@ func designRepoNames(text string) []string {
 		}
 	}
 	return names
+}
+
+// designRepoNamesFromProject 从方案正文中识别的仓库名兜底：
+// 兼容“| 涉及仓库 | `repo-a` |”等非标准小节写法。
+func designRepoNamesFromProject(text string, repos []domain.Repository) []string {
+	lower := strings.ToLower(text)
+	out := []string{}
+	for _, r := range repos {
+		name := strings.TrimSpace(r.Name)
+		if name != "" && strings.Contains(lower, strings.ToLower(name)) {
+			out = append(out, name)
+		}
+	}
+	return out
 }

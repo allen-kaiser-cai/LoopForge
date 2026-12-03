@@ -187,3 +187,19 @@ func (e *Engine) deliveryMRsFromRun(run domain.Run) []domain.DeliveryMR {
 	}
 	return domain.ResolveRunDeliveryMRs(run, byBranch)
 }
+
+// runDeliversIssue 判断这次运行是否属于最终交付段。
+// 只有发布/交付段成功后才把工作项标记为已交付；澄清、设计、编码等中间段成功不能关单。
+func runDeliversIssue(r domain.Run) bool {
+	wfID := strings.ToLower(strings.TrimSpace(r.WorkflowID))
+	if strings.Contains(wfID, "release") || strings.Contains(wfID, "deliver") {
+		return true
+	}
+	for _, n := range r.WorkflowSnapshot.Nodes {
+		switch strings.ToLower(strings.TrimSpace(n.ID)) {
+		case "deliver", "approve_mr", "mr_test", "handle_mr":
+			return true
+		}
+	}
+	return false
+}

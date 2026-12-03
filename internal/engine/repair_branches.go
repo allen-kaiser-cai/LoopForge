@@ -13,7 +13,7 @@ import (
 	"agentflow/internal/gitwork"
 )
 
-var productionIssueMarkers = []string{"线上bug", "线上问题", "生产环境", "线上环境"}
+var productionIssueMarkers = []string{"线上bug", "线上问题", "生产bug", "生产缺陷", "生产环境", "线上环境"}
 
 // issueIsTestScope 判断缺陷是否属于测试环境缺陷（非线上）。
 func issueIsTestScope(issue domain.Issue) bool {
