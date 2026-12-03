@@ -185,11 +185,62 @@ func SpecWorkBranch(issue Issue, author string, now time.Time) string {
 	if len(ref) > 16 {
 		ref = ref[:16]
 	}
+	slug := specBranchSlug(issue.Title)
+	if slug != "" {
+		ref = ref + "-" + slug
+	}
 	branch := prefix + "-" + day + "-" + name + "-" + ref
 	if len(branch) > 60 {
 		branch = branch[:60]
 	}
 	return branch
+}
+
+// specBranchSlug 从标题提炼简短可读的分支后缀：优先英文术语，其次常见中文关键词映射。
+// 例：「运营更新抽奖活动偶发 xxljob 删除关联任务超时」→ xxljob-timeout
+func specBranchSlug(title string) string {
+	t := strings.TrimSpace(title)
+	t = regexp.MustCompile(`^[\[【(（][^\]】)）]{0,40}[\]】)）]\s*`).ReplaceAllString(t, "")
+	lower := strings.ToLower(t)
+	stop := map[string]bool{"bug": true, "fix": true, "the": true, "and": true, "for": true, "with": true, "from": true, "that": true, "this": true, "test": true, "prod": true, "update": true, "new": true, "old": true}
+	seen := map[string]bool{}
+	parts := []string{}
+	for _, m := range regexp.MustCompile(`[a-z][a-z0-9-]{2,}`).FindAllString(lower, -1) {
+		if stop[m] || seen[m] || len(m) > 16 {
+			continue
+		}
+		seen[m] = true
+		parts = append(parts, m)
+		if len(parts) >= 2 {
+			break
+		}
+	}
+	keywords := []struct{ zh, en string }{
+		{"超时", "timeout"}, {"报错", "error"}, {"失败", "fail"}, {"闪退", "crash"},
+		{"白屏", "blank"}, {"查询", "query"}, {"筛选", "filter"}, {"布局", "layout"},
+		{"样式", "style"}, {"登录", "login"}, {"支付", "pay"}, {"订单", "order"},
+		{"库存", "stock"}, {"权限", "permission"}, {"导出", "export"}, {"导入", "import"},
+		{"报警", "alarm"}, {"地图", "map"}, {"设备", "device"}, {"审批", "approval"},
+	}
+	for _, k := range keywords {
+		if !strings.Contains(t, k.zh) || seen[k.en] {
+			continue
+		}
+		seen[k.en] = true
+		parts = append(parts, k.en)
+		if len(parts) >= 3 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	slug := strings.Join(parts, "-")
+	if len(slug) > 28 {
+		slug = slug[:28]
+	}
+	slug = strings.Trim(slug, "-")
+	return slug
 }
 
 // specBranchDescription 从需求/缺陷标题提炼分支描述：去掉禅道前缀和标点，最多 30 个字符。
