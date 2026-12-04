@@ -97,11 +97,11 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 	if workflowID == "" {
 		workflowID = repo.DefaultWorkflowID(issue.Source, issue.Kind)
 	}
-	// 并发保护：同一需求同一 SOP 已有运行中实例时，禁止再次启动，
-	// 避免反复点“重新运行”产生多条重复流程。
-	if activeID, ok := d.repo.ActiveRunForIssueWorkflow(issue.ID, workflowID); ok && !req.Rerun {
+	// 并发保护：同一需求已有任何活动流程时禁止再派发，避免“重新运行”产生重复段。
+	// 失败/取消的运行不是活动态，可正常重跑。
+	if activeID, activeWF, ok := d.repo.ActiveRunForIssue(issue.ID); ok {
 		return domain.Task{}, HTTPError{http.StatusConflict,
-			fmt.Sprintf("该需求已有运行中的同一 SOP（%s），请先停止或等待其完成后再重跑", activeID)}
+			fmt.Sprintf("该需求已有运行中的流程（%s / %s），请先取消或等待其完成后再派发", activeID, activeWF)}
 	}
 	if workflowID == "" {
 		workflowID = project.WorkflowID
@@ -118,10 +118,9 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 	}
 	// 人机协同流程（executionTarget=personal）按需求单的指派人选执行机：
 	// 派发动作可能由管理员/测试触发，但真正要在自己电脑上干活的是需求责任人。
-	if wf, ok := d.repo.Workflow(workflowID); ok && strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "personal") {
-		if issue.AssigneeUserID > 0 {
-			runUserID = issue.AssigneeUserID
-		}
+	// 运行责任人统一取工作项责任人：分支命名、提测单/上线单通知都依赖它。
+	if issue.AssigneeUserID > 0 {
+		runUserID = issue.AssigneeUserID
 	}
 	hasSameSOP := d.repo.IssueHasTaskForWorkflow(issue.ID, workflowID)
 	// A schedule only picks up untouched issues; another LOOP lane is a human decision.

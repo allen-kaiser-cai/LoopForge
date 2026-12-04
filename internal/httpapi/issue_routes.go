@@ -39,6 +39,56 @@ func (h issuesHandlers) addIssueComment(c *gin.Context, issue domain.Issue) {
 	}
 }
 
+type issueArtifactView struct {
+	RunID          string `json:"runId"`
+	WorkflowID     string `json:"workflowId"`
+	WorkflowName   string `json:"workflowName"`
+	RunStatus      string `json:"runStatus"`
+	RunCreatedAt   string `json:"runCreatedAt"`
+	NodeID         string `json:"nodeId"`
+	NodeName       string `json:"nodeName"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	MediaType      string `json:"mediaType"`
+	Size           int64  `json:"size"`
+	SHA256         string `json:"sha256"`
+	Attempt        int    `json:"attempt"`
+}
+
+// issueArtifacts aggregates immutable artifacts from every run of the issue so
+// the design solution stays visible in the release/test workflow.
+func (h issuesHandlers) issueArtifacts(c *gin.Context, issue domain.Issue) {
+	summaries, err := h.repo.RunSummariesFor(domain.AnalyticsFilter{}, issue.ID)
+	if err != nil {
+		respond(c, err)
+		return
+	}
+	out := make([]issueArtifactView, 0)
+	for _, summary := range summaries {
+		if summary.ExecutionContext.IssueID != issue.ID {
+			continue
+		}
+		full, ok := h.repo.Run(summary.ID)
+		if !ok {
+			continue
+		}
+		nodeNames := map[string]string{}
+		for _, n := range full.WorkflowSnapshot.Nodes {
+			nodeNames[n.ID] = n.Name
+		}
+		for _, a := range full.Artifacts {
+			out = append(out, issueArtifactView{
+				RunID: full.ID, WorkflowID: full.WorkflowID, WorkflowName: full.WorkflowSnapshot.Name,
+				RunStatus: full.Status, RunCreatedAt: full.CreatedAt.Format(time.RFC3339),
+				NodeID: a.NodeID, NodeName: nodeNames[a.NodeID], ID: a.ID, Name: a.Name,
+				Path: a.Path, MediaType: a.MediaType, Size: a.Size, SHA256: a.SHA256, Attempt: a.Attempt,
+			})
+		}
+	}
+	c.JSON(200, map[string]any{"artifacts": out})
+}
+
 func (h issuesHandlers) issueRuns(c *gin.Context, issue domain.Issue) {
 	// 返回该 issue 的所有历史 runs（按时间倒序）
 	allRuns, err := h.repo.RunSummariesFor(domain.AnalyticsFilter{}, issue.ID)

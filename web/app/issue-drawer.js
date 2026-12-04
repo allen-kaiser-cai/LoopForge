@@ -33,6 +33,8 @@ async function openIssueDetail(id,tab){
     const runId=task?.runId||latestIssueRun(issue, task)?.id;
     let requirement=null;
     try{requirement=await api(`/api/issues/${encodeURIComponent(issueId)}/requirement`,{silent:true})}catch(e){}
+    let allArtifacts=[];
+    try{const av=await api(`/api/issues/${encodeURIComponent(issueId)}/artifacts`,{silent:true});allArtifacts=av?.artifacts||[]}catch(e){}
     let run=null;
     if(runId){
       try{run=await api(`/api/runs/${runId}`)}catch(e){}
@@ -49,7 +51,7 @@ async function openIssueDetail(id,tab){
       try{deletionTask=await api(`/api/tasks/${encodeURIComponent(issue.deletionBlock.taskId)}`,{silent:true})}catch(e){}
       if(deletionTask?.issueId!==issueId)deletionTask=null;
     }
-    state.issueDetailData={issue,comments,run,task,requirement,deletionTask,images:detail.images||[]};
+    state.issueDetailData={issue,comments,run,task,requirement,deletionTask,artifactsAll:allArtifacts,images:detail.images||[]};
     const health=issueRunHealth(issue),stage=issueCurrentStage(issue),needsConfirm=clarificationNeedsConfirm(issue);
     state.issueDetailTab=tab||(issueClarifying(issueId)||needsConfirm?'clarify':((health==='attention'||health==='active'||stage.key==='waiting')?'sop':'overview'));
     $$('#issueDetailTabs .drawer-tab').forEach(b=>b.classList.toggle('active',b.dataset.dtab===state.issueDetailTab));
@@ -203,7 +205,11 @@ function renderIssueDetailTab(){
   host.querySelectorAll('[data-open-logs]').forEach(b=>b.onclick=()=>openRunFromId(b.dataset.openLogs,{forceRuns:true}));
   host.querySelectorAll('[data-rerun-from-here]').forEach(b=>b.onclick=()=>openRerunFromNode(cachedRun(b.dataset.run),b.dataset.rerunFromHere));
   host.querySelectorAll('[data-export-logs]').forEach(b=>b.onclick=()=>downloadRunLogs(b.dataset.exportLogs));
-  host.querySelectorAll('[data-artifact]').forEach(b=>b.onclick=()=>previewArtifact(data.run,b.dataset.artifact));
+  host.querySelectorAll('[data-artifact]').forEach(b=>b.onclick=async()=>{
+    let targetRun=data.run;const rid=b.dataset.artifactRun;
+    if(rid&&(!targetRun||targetRun.id!==rid)){try{targetRun=await api(`/api/runs/${encodeURIComponent(rid)}`)}catch(e){toast('来源运行已不可用');return}}
+    previewArtifact(targetRun,b.dataset.artifact);
+  });
   host.querySelectorAll('[data-start-clarify]').forEach(b=>b.onclick=()=>openIssueClarification(true));
   host.querySelectorAll('[data-continue-clarify]').forEach(b=>b.onclick=()=>{
     const current=state.issueDetailData?.issue;
@@ -844,6 +850,18 @@ function sopPane(issue,data){
   return `<div class="detail-section">${overallFacts}<div class="req-sop-list">${cards||''}</div>${orphanHtml}</div>`;
 }
 function artifactsPane(data){
+  const all=data.artifactsAll||[];
+  if(all.length){
+    const groups={};
+    all.forEach(a=>{const key=(a.runId||'')+'|'+(a.workflowName||a.workflowId||'');(groups[key]=groups[key]||[]).push(a)});
+    return Object.values(groups).map(list=>{
+      const first=list[0],name=first.workflowName||first.workflowId||'运行';
+      const byNode={};list.forEach(a=>{(byNode[a.nodeName||a.nodeId]=byNode[a.nodeName||a.nodeId]||[]).push(a)});
+      return `<div class="detail-section"><h3>${escapeHTML(name)}<span class="sub">Run ${escapeHTML((first.runId||'').slice(-10))} · ${escapeHTML(first.runStatus||'')}</span></h3>`+
+        Object.entries(byNode).map(([node,items])=>`<div style="margin:8px 0"><div class="muted" style="font-size:11px;margin-bottom:5px">${escapeHTML(node)}</div><div class="artifact-grid" style="padding:0">${items.map(a=>`<div class="artifact-card" data-artifact="${escapeHTML(a.id)}" data-artifact-run="${escapeHTML(a.runId||'')}"><b>${escapeHTML(a.name)}</b><span>${escapeHTML(a.path)}</span><small>attempt ${a.attempt||1} · ${Math.max(1,Math.ceil((a.size||0)/1024))} KB</small><code>${escapeHTML((a.sha256||'').slice(0,10))}…</code></div>`).join('')}</div></div>`).join('')+
+        `<div style="margin-top:6px"><button class="button ghost small" data-open-run="${escapeHTML(first.runId||'')}">查看来源运行</button></div></div>`;
+    }).join('');
+  }
   const run=data.run;
   if((!run||!run.artifacts?.length)&&data.issue&&conversationWorkspaceIssue(data.issue,run))return '<div class="detail-empty">对话需求在会话里直接改代码，不产出 LOOP 节点产物。<br>改动见「代码交付」，过程见会话记录。</div>';
   if(!run||!run.artifacts?.length)return '<div class="detail-empty">该需求尚未产生交付物。执行 LOOP 后，节点按产物契约冻结不可变快照。</div>';

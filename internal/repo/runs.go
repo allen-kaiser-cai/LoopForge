@@ -96,6 +96,24 @@ func takeRun(db *gorm.DB, id string) (runRow, bool) {
 // ---------- Reads ----------
 
 // ActiveRunForIssueWorkflow 返回同一需求同一 SOP 的运行中实例（用于并发保护）。
+// ActiveRunForIssue returns any active top-level run of the issue, regardless
+// of workflow. Child runs are ignored so a parent LOOP may still launch them.
+func (r *RunsRepo) ActiveRunForIssue(issueID string) (string, string, bool) {
+	if issueID == "" {
+		return "", "", false
+	}
+	for _, run := range r.Runs() {
+		if run.ExecutionContext.IssueID != issueID || run.ExecutionContext.ParentRunID != "" {
+			continue
+		}
+		switch run.Status {
+		case "running", "waiting", "waiting_approval", "queued":
+			return run.ID, run.WorkflowID, true
+		}
+	}
+	return "", "", false
+}
+
 func (r *RunsRepo) ActiveRunForIssueWorkflow(issueID, workflowID string) (string, bool) {
 	if issueID == "" || workflowID == "" {
 		return "", false
