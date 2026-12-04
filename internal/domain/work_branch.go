@@ -190,57 +190,41 @@ func SpecWorkBranch(issue Issue, author string, now time.Time) string {
 		ref = ref + "-" + slug
 	}
 	branch := prefix + "-" + day + "-" + name + "-" + ref
-	if len(branch) > 60 {
-		branch = branch[:60]
+	if runes := []rune(branch); len(runes) > 80 {
+		branch = string(runes[:80])
 	}
 	return branch
 }
 
-// specBranchSlug 从标题提炼简短可读的分支后缀：优先英文术语，其次常见中文关键词映射。
-// 例：「运营更新抽奖活动偶发 xxljob 删除关联任务超时」→ xxljob-timeout
+// specBranchSlug 从标题直接提炼核心中文短语，作为分支后缀；不做英文翻译。
+// 例：「抽奖活动失效时间选择，保存后编辑回显为空」→「回显为空」
 func specBranchSlug(title string) string {
 	t := strings.TrimSpace(title)
+	// 去掉 [禅道#123]、「线上bug」、【bug】 等前缀标记。
 	t = regexp.MustCompile(`^[\[【(（][^\]】)）]{0,40}[\]】)）]\s*`).ReplaceAllString(t, "")
-	lower := strings.ToLower(t)
-	stop := map[string]bool{"bug": true, "fix": true, "the": true, "and": true, "for": true, "with": true, "from": true, "that": true, "this": true, "test": true, "prod": true, "update": true, "new": true, "old": true}
-	seen := map[string]bool{}
-	parts := []string{}
-	for _, m := range regexp.MustCompile(`[a-z][a-z0-9-]{2,}`).FindAllString(lower, -1) {
-		if stop[m] || seen[m] || len(m) > 16 {
-			continue
-		}
-		seen[m] = true
-		parts = append(parts, m)
-		if len(parts) >= 2 {
-			break
-		}
+	t = regexp.MustCompile(`[「」【】\[\]()（）<>《》]`).ReplaceAllString(t, " ")
+	// 核心信息常在最后一个分句：优先取逗号/分号后的部分。
+	clauses := regexp.MustCompile(`[，,。；;、]+`).Split(t, -1)
+	candidate := strings.TrimSpace(clauses[len(clauses)-1])
+	if utf8.RuneCountInString(candidate) < 2 {
+		candidate = t
 	}
-	keywords := []struct{ zh, en string }{
-		{"超时", "timeout"}, {"报错", "error"}, {"失败", "fail"}, {"闪退", "crash"},
-		{"白屏", "blank"}, {"查询", "query"}, {"筛选", "filter"}, {"布局", "layout"},
-		{"样式", "style"}, {"登录", "login"}, {"支付", "pay"}, {"订单", "order"},
-		{"库存", "stock"}, {"权限", "permission"}, {"导出", "export"}, {"导入", "import"},
-		{"报警", "alarm"}, {"地图", "map"}, {"设备", "device"}, {"审批", "approval"},
+	// 去掉不影响检索的通用词。
+	stop := []string{"保存后", "保存", "编辑", "页面", "显示", "问题", "异常", "出现", "导致", "进行", "支持",
+		"功能", "优化", "修改", "处理", "需要", "开发", "恢复", "偶发", "外部", "机会", "选择", "关联",
+		"任务", "删除", "更新", "运营", "用户", "时候", "情况", "现在", "已经", "可以", "无法", "需"}
+	for _, w := range stop {
+		candidate = strings.ReplaceAll(candidate, w, "")
 	}
-	for _, k := range keywords {
-		if !strings.Contains(t, k.zh) || seen[k.en] {
-			continue
-		}
-		seen[k.en] = true
-		parts = append(parts, k.en)
-		if len(parts) >= 3 {
-			break
-		}
+	// 只保留中文、英文、数字和连字符，其他字符当分隔符。
+	candidate = regexp.MustCompile(`[^\p{Han}A-Za-z0-9-]+`).ReplaceAllString(candidate, "-")
+	candidate = strings.Trim(candidate, "-")
+	// 分支总长限制按字符数，避免中文被按字节截断。
+	runes := []rune(candidate)
+	if len(runes) > 20 {
+		runes = runes[:20]
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	slug := strings.Join(parts, "-")
-	if len(slug) > 28 {
-		slug = slug[:28]
-	}
-	slug = strings.Trim(slug, "-")
-	return slug
+	return strings.Trim(string(runes), "-")
 }
 
 // specBranchDescription 从需求/缺陷标题提炼分支描述：去掉禅道前缀和标点，最多 30 个字符。
