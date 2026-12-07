@@ -15,6 +15,10 @@ type Issue struct {
 	Description    string `json:"description"`
 	Status         string `json:"status"`                // backlog, todo, in_progress, in_review, done, closed, blocked, cancelled
 	CloseSource    string `json:"closeSource,omitempty"` // manual, external; empty on older manually closed issues
+	// Resolution is the tracker resolution (fixed/bydesign/duplicate/...).
+	Resolution  string `json:"resolution,omitempty"`
+	// CloseReason is a human-readable close reason for the platform UI.
+	CloseReason string `json:"closeReason,omitempty"`
 	Priority       string `json:"priority"`
 	AssigneeType   string `json:"assigneeType,omitempty"` // member, agent
 	AssigneeID     string `json:"assigneeId,omitempty"`

@@ -62,6 +62,7 @@ async function openIssueDetail(id,tab){
     }
   }catch(e){$('#issueDetailBody').innerHTML=`<div class="detail-empty">加载失败：${escapeHTML(e.message)}</div>`}
 }
+function closeReasonLabel(issue){const r=(issue?.resolution||'').toLowerCase();const map={bydesign:'设计如此（非缺陷）',fixed:'已修复',duplicate:'重复',willnotfix:'不予修复',notrepro:'无法复现',external:'外部原因'};return issue?.closeReason||map[r]||''}
 function issueClarifyViewKey(issue,project){
   const c=issue?.clarification||{};
   return JSON.stringify({
@@ -168,7 +169,8 @@ function renderIssueDetailTab(){
   const project=(state.data.projects||[]).find(p=>p.id===issue.projectId);
   $('#issueDetailKey').textContent=issueKeyLabel(issue);
   $('#issueDetailTitle').textContent=issue.title||'';
-  $('#issueDetailSubtitle').textContent=`${project?.name||'—'} · ${issuePriorityLabel(issue.priority)} · ${issueStatusText(issue)} · 更新于 ${new Date(issue.updatedAt).toLocaleString()}`;
+  const closeReason=closeReasonLabel(issue);
+  $('#issueDetailSubtitle').textContent=`${project?.name||'—'} · ${issuePriorityLabel(issue.priority)} · ${issueStatusText(issue)}${closeReason?' · '+closeReason:''} · 更新于 ${new Date(issue.updatedAt).toLocaleString()}`;
   // 答案只存在输入框里。问题没变时跳过重绘，避免轮询和运行推送把正在填的内容清掉。
   const clarifyKey=state.issueDetailTab==='clarify'?issueClarifyViewKey(issue,project):'';
   if(clarifyKey&&clarifyKey===renderedIssueClarifyKey&&host.querySelector?.('.clarify-workspace'))return;
