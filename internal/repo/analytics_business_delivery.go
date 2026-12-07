@@ -125,6 +125,7 @@ func (r *AnalyticsRepo) businessDeliveryIssues(projectIDs []string) ([]domain.Is
 		ID                     string
 		ProjectID              string
 		Status                 string
+		Resolution             string
 		Kind                   string
 		Source                 string
 		CompletedAt            string
@@ -132,7 +133,7 @@ func (r *AnalyticsRepo) businessDeliveryIssues(projectIDs []string) ([]domain.Is
 		Operations             string
 	}
 	var rows []lifecycleRow
-	err := r.DB.Table("issues").Select("id", "project_id", "status", "kind", "source",
+	err := r.DB.Table("issues").Select("id", "project_id", "status", r.sqlPayloadJSONText("resolution")+" AS resolution", "kind", "source",
 		r.sqlPayloadJSONText("completedAt")+" AS completed_at",
 		r.sqlPayloadJSONText("clarification.startedAt")+" AS clarification_started_at",
 		r.sqlPayloadJSONText("operations")+" AS operations",
@@ -142,7 +143,7 @@ func (r *AnalyticsRepo) businessDeliveryIssues(projectIDs []string) ([]domain.Is
 	}
 	issues := make([]domain.Issue, 0, len(rows))
 	for _, row := range rows {
-		issue := domain.Issue{ID: row.ID, ProjectID: row.ProjectID, Status: row.Status, Kind: row.Kind, Source: row.Source}
+		issue := domain.Issue{ID: row.ID, ProjectID: row.ProjectID, Status: row.Status, Resolution: row.Resolution, Kind: row.Kind, Source: row.Source}
 		issue.CompletedAt, _ = time.Parse(time.RFC3339Nano, row.CompletedAt)
 		issue.Clarification.StartedAt, _ = time.Parse(time.RFC3339Nano, row.ClarificationStartedAt)
 		if row.Operations != "" && row.Operations != "null" {
@@ -342,6 +343,11 @@ func (r *AnalyticsRepo) populateBusinessDeliveryMetrics(out *domain.BusinessDoma
 		return trends[key]
 	}
 	for _, item := range items {
+		// 设计如此/重复/不予修复/无法复现/外部原因不是真实修复，不计入交付修复指标。
+		switch strings.ToLower(strings.TrimSpace(item.issue.Resolution)) {
+		case "bydesign", "duplicate", "willnotfix", "notrepro", "external":
+			continue
+		}
 		p := projects[item.issue.ProjectID]
 		g := groups[projectDomains[item.issue.ProjectID]]
 		if !item.issue.Completed() {
