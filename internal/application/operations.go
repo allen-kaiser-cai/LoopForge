@@ -17,6 +17,8 @@ type Operation struct {
 func PublicOperations() []Operation {
 	return []Operation{
 		{Name: "health_get", Description: "Check LoopForge service health", Method: "GET", Path: "/api/health", ReadOnly: true},
+		{Name: "current_user_get", Description: "Get the LoopForge account bound to the current access token. Use this before answering 'my tasks' or 'my approvals'.", Method: "GET", Path: "/api/auth/whoami", ReadOnly: true},
+		{Name: "issues_list_mine", Description: "List issues/requirements assigned to the current access-token user. No arguments required; use this for 'my tasks' instead of issues_list.", Method: "GET", Path: "/api/issues?assignee=me&limit=200", ReadOnly: true},
 		{Name: "capabilities_get", Description: "List public API and MCP operations", Method: "GET", Path: "/api/capabilities", ReadOnly: true},
 		{Name: "openapi_get", Description: "Read the LoopForge OpenAPI 3.1 contract", Method: "GET", Path: "/api/openapi.yaml", ReadOnly: true},
 		{Name: "bootstrap_get", Description: "Get the Studio bootstrap catalog", Method: "GET", Path: "/api/bootstrap", ReadOnly: true},
@@ -39,7 +41,7 @@ func PublicOperations() []Operation {
 		{Name: "repositories_save", Description: "Create or update a GitHub repository. Pass projectId and a GitHub web/SSH/clone repoUrl; name and repository identity are derived automatically. integrateBranch is optional; empty skips LOOP merge-conflict checks.", Method: "PUT", Path: "/api/repositories"},
 		{Name: "repositories_delete", Description: "Delete a repository", Method: "DELETE", Path: "/api/repositories"},
 		{Name: "repositories_get", Description: "Get one repository with secrets redacted", Method: "GET", Path: "/api/repositories/{id}", ReadOnly: true},
-		{Name: "issues_list", Description: "List issues and requirements. Query: projectId, status, source, q, limit, offset. Omit limit to get Issue[]; with limit returns {items,total,offset,limit,hasMore} (max 200).", Method: "GET", Path: "/api/issues", ReadOnly: true},
+		{Name: "issues_list", Description: "List issues and requirements. Query: projectId, status, source, q, assignee (use assignee=me for current user), limit, offset. Omit limit to get Issue[]; with limit returns {items,total,offset,limit,hasMore} (max 200).", Method: "GET", Path: "/api/issues", ReadOnly: true},
 		{Name: "issues_save", Description: "Create or update an issue or requirement", Method: "PUT", Path: "/api/issues"},
 		{Name: "issues_get", Description: "Get one issue and its comments", Method: "GET", Path: "/api/issues/{id}", ReadOnly: true},
 		{Name: "issues_delete", Description: "Delete a local issue. Query force=true also deletes settled execution history, including successful runs, and is required for issues with history or a completed status. Active work blocks deletion.", Method: "DELETE", Path: "/api/issues/{id}"},

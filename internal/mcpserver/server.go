@@ -468,7 +468,11 @@ func buildPath(pathTemplate string, input ToolInput) (string, error) {
 		for key, value := range input.Query {
 			query.Set(key, value)
 		}
-		path += "?" + query.Encode()
+		if strings.Contains(path, "?") {
+			path += "&" + query.Encode()
+		} else {
+			path += "?" + query.Encode()
+		}
 	}
 	return path, nil
 }

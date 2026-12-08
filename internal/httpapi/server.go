@@ -229,7 +229,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		}
 		c.JSON(http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	})
-	g.Use(logging(), securityHeaders(), cors(), gzipMaybe())
+	g.Use(logging(d), securityHeaders(), cors(), gzipMaybe())
 	g.Use(api.tokens.userAccessAuth())
 	if basicUser != "" && basicPass != "" {
 		g.Use(basicAuth(basicUser, basicPass))
@@ -250,6 +250,14 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 
 	// --- auth & users ---
 	g.GET("/api/health", api.health)
+	g.GET("/api/auth/whoami", func(c *gin.Context) {
+		user, ok := d.requestUser(c.Request, true)
+		if !ok || user == nil || user.IsGuest {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"id": user.ID, "loginName": user.LoginName, "chineseName": user.ChineseName, "isPlatformAdmin": d.isPlatformAdmin(c.Request)})
+	})
 	g.GET("/api/auth/current", api.auth.authCurrent)
 	g.POST("/api/auth/password", api.auth.authPassword)
 	g.GET("/api/auth/setup", api.auth.authSetup)
@@ -947,13 +955,19 @@ func catalogAgents(agents []domain.AgentDefinition) []domain.AgentDefinition {
 }
 
 // logging 记录每个 HTTP 请求（method/path/status/bytes/耗时），用于排查上传等问题。
-func logging() gin.HandlerFunc {
+func logging(d *deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
-		log.Printf("[HTTP] %s %s -> %d (%d bytes, %s)",
+		identity := "-"
+		if d != nil {
+			if user, ok := d.requestUser(c.Request, true); ok && user != nil && !user.IsGuest {
+				identity = user.LoginName
+			}
+		}
+		log.Printf("[HTTP] %s %s -> %d (%d bytes, %s) user=%s",
 			c.Request.Method, redactAgentToolPath(c.Request.URL.Path),
-			c.Writer.Status(), c.Writer.Size(), time.Since(start).Truncate(time.Millisecond))
+			c.Writer.Status(), c.Writer.Size(), time.Since(start).Truncate(time.Millisecond), identity)
 	}
 }
 

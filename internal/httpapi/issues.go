@@ -152,12 +152,21 @@ func (h issuesHandlers) issues(c *gin.Context) {
 	r := c.Request
 	if r.Method == http.MethodGet {
 		h.tasks.syncTasks()
+		assignee := strings.TrimSpace(c.Query("assignee"))
+		if strings.EqualFold(assignee, "me") || assignee == "我的" {
+			user, ok := h.requestUser(c.Request, true)
+			if !ok || user == nil || user.IsGuest {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+				return
+			}
+			assignee = user.LoginName
+		}
 		items := filterIssues(h.repo.Issues(), issueListQuery{
 			ProjectID: strings.TrimSpace(c.Query("projectId")),
 			Status:    strings.TrimSpace(c.Query("status")),
 			Source:    strings.TrimSpace(c.Query("source")),
 			Q:         strings.TrimSpace(c.Query("q")),
-			Assignee:  strings.TrimSpace(c.Query("assignee")),
+			Assignee:  assignee,
 		})
 		if _, ok := c.GetQuery("limit"); !ok {
 			views, err := h.issueDeletionViews(items)
