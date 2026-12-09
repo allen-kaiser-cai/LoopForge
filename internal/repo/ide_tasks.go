@@ -146,6 +146,15 @@ func (r *RunsRepo) ConfirmIDETask(id, token string) error {
 }
 
 // MarkIDETaskStatus 更新状态（超时/失败等）。
+// DeleteIDETasksForRun 清理某个运行名下的 IDE 交互任务（删除运行时调用），
+// 避免留下无主任务被看护脚本误提醒。
+func (r *RunsRepo) DeleteIDETasksForRun(runID string) error {
+	if strings.TrimSpace(runID) == "" {
+		return nil
+	}
+	return r.DB.Exec(`DELETE FROM ide_interactive_tasks WHERE run_id = ?`, runID).Error
+}
+
 func (r *RunsRepo) MarkIDETaskStatus(id, status string) error {
 	return r.DB.Exec(`UPDATE ide_interactive_tasks SET status=?, updated_at=? WHERE id=?`,
 		status, time.Now().UTC(), id).Error

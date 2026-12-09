@@ -91,7 +91,12 @@ func resolveGitIdentity(s *repo.Store, userID int64) gitIdentity {
 	}
 	// Local platform accounts do not establish corporate or GitHub identity.
 	// Use a non-deliverable address rather than inventing an employer email.
-	return gitIdentity{name: login, email: login + "@users.noreply.loopforge.invalid"}
+	// 平台产生的提交（如发布段的基线合并）用真实邮箱，避免占位域导致提交挂不上账号。
+	email := strings.TrimSpace(os.Getenv("LOOPFORGE_GIT_IDENTITY_EMAIL"))
+	if email == "" {
+		email = login + "@users.noreply.loopforge.invalid"
+	}
+	return gitIdentity{name: login, email: email}
 }
 
 func (e *Engine) resolveGitIdentityForRun(run domain.Run, creds map[string]domain.GitHTTPExecutionCredential) gitIdentity {

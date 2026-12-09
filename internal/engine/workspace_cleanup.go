@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -231,8 +232,14 @@ func (e *Engine) cleanupWorkspace(run domain.Run, now time.Time) {
 		defer releaseCheckpoint()
 	}
 	if checkpointErr != nil {
-		log.Printf("preserve workspace %s: %v", run.ID, checkpointErr)
-		return
+		// 工作区目录已不存在时不需要再「保存」，按已清理继续；否则名额永远不会释放。
+		if errors.Is(checkpointErr, fs.ErrNotExist) || strings.Contains(strings.ToLower(checkpointErr.Error()), "no such file or directory") {
+			log.Printf("preserve workspace %s: 目录已不存在，按已清理继续", run.ID)
+			managed, checkpointClaimed = false, false
+		} else {
+			log.Printf("preserve workspace %s: %v", run.ID, checkpointErr)
+			return
+		}
 	}
 	if managed && !checkpointClaimed {
 		return
@@ -503,6 +510,9 @@ func (e *Engine) DeleteRun(runID string) error {
 	// Preserve the terminal outcome on the durable Task before removing the
 	// Run. Otherwise a later task sync can only see a dangling RunID and has no
 	// way to distinguish a deleted success/failure from a deleted cancellation.
+	if err := e.repo.DeleteIDETasksForRun(runID); err != nil {
+		log.Printf("delete ide tasks for run %s: %v", runID, err)
+	}
 	if err := e.settleDeletedRunTasks(run); err != nil {
 		return err
 	}

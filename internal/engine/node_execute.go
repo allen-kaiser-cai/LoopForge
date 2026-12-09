@@ -1001,6 +1001,11 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if runErr == nil && strings.TrimSpace(rawOutput) == "" {
 				rawOutput = fmt.Sprintf(lang.Text("# 脚本执行结果\n\n- 语言：%s\n- 状态：%s\n- 耗时：%d ms\n- 标准输出：无\n", "# Script result\n\n- Language: %s\n- Status: %s\n- Duration: %d ms\n- Standard output: None\n"), scriptLanguageLabel(language), status, duration.Milliseconds())
 			}
+			if runErr == nil && strings.EqualFold(strings.TrimSpace(node.ID), "deliver") {
+				if err := e.verifyDeliverMR(current); err != nil {
+					runErr = err
+				}
+			}
 			return rawOutput, runErr
 		}
 	default:

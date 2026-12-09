@@ -660,6 +660,10 @@ func (e *Engine) queueRunnerRunCleanup(run domain.Run) error {
 			return nil
 		}
 	}
+	if runner, ok := e.repo.Runner(runnerID); ok && runner.LastSeenAt != nil && time.Since(*runner.LastSeenAt) > 24*time.Hour {
+		// 执行机长期离线：清理任务永远跑不到，跳过并让上层释放名额（工作区留在那台机器上）。
+		return nil
+	}
 	if _, ok := e.repo.Runner(runnerID); !ok {
 		// Explicit runner uninstall removes every runner workspace before it
 		// deregisters the machine. There is no endpoint left to claim a cleanup
