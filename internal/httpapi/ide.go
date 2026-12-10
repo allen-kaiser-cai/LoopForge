@@ -76,7 +76,11 @@ func (h *ideHandlers) task(c *gin.Context) {
 	}
 	payload["requiredArtifacts"] = requiredArtifacts
 	if t.NodeID == "design" {
-		payload["designInstructions"] = "上传产物时 name 使用 requiredArtifacts 里的 name（如 solution），文件内容写入对应 path（如 solution.md）。solution.md 必须包含 `## 涉及仓库` 一节，逐个列出实际需要改动的仓库名；平台按此绑定后续编码与发布仓库。"
+		payload["designInstructions"] = "上传产物时 name 使用 requiredArtifacts 里的 name（如 solution），文件内容写入对应 path（如 solution.md）。" +
+			"solution.md 必须包含「## 仓库与分支建议」一节，逐行给出：仓库名 / 建议分支 / 判断依据。" +
+			"分支口径分两种：生产缺陷（线上问题、master 上已有代码）从 master 拉自己的修复分支，命名 hotfix-YYYYMMDD-姓名拼音-禅道号-中文短语；" +
+			"测试环境缺陷或需求开发中的缺陷，用该需求已有的开发分支、不要从 master 重建（否则会丢掉该需求还没上线的改动）。" +
+			"平台按此绑定后续编码与发布仓库；分支请用 ide_branch_set 确认或修改，最终以开发设置为准。"
 	}
 	c.JSON(http.StatusOK, payload)
 }
