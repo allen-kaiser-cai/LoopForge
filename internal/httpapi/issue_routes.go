@@ -391,6 +391,19 @@ func (h issuesHandlers) dispatchIssueRoute(c *gin.Context, issue domain.Issue) {
 
 // deleteIssue checks all execution history before cleaning any settled run.
 func (h issuesHandlers) deleteIssue(c *gin.Context, issue domain.Issue) {
+	// 删除工作项会级联删除其全部运行与产物，且不可恢复；仅平台管理员可执行。
+	// 普通成员如需停止流程，应使用「取消」或「重跑」。
+	if authRequired() {
+		user, ok := h.requestUser(c.Request, true)
+		if !ok || user == nil {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		if !h.repo.IsPlatformAdmin(user.LoginName) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "只有平台管理员可以删除工作项；如需停止流程请使用取消或重跑"})
+			return
+		}
+	}
 	mode := repo.IssueDeleteNormal
 	if c.Query("force") == "true" {
 		mode = repo.IssueDeleteForce
