@@ -211,7 +211,6 @@ func (s *admissionScope) loadSnapshots(keys []string, exclude string) (map[strin
 		"CASE WHEN quota_bucket IS NULL OR quota_bucket = '' OR quota_parent_run_id IS NULL THEN execution_context END AS execution_context").
 		Where("("+buckets+" OR quota_bucket IS NULL OR quota_bucket = '')", args...).
 		Where("status <> ? AND (status = ? OR admission_state IS NULL OR admission_state NOT IN ?)", "succeeded", "queued", []string{"unstarted", "released"}).
-		Where("status <> ?", "waiting").
 		Where("(kind IS NULL OR kind <> ?) AND (workflow_id IS NULL OR workflow_id <> ?)", domain.RunKindWorkspace, domain.FreeCollaborationWorkflowID).
 		Where("(quota_parent_run_id IS NULL OR quota_parent_run_id = '')")
 	if exclude != "" {
