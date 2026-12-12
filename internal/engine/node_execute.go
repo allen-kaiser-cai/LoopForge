@@ -1112,6 +1112,11 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				prompt = runtime.GitPreparationFallbackPrompt(lang, current.RepositoryContexts(), repositoryFallback) + prompt
 			}
 			prompt += projectCredentialNote
+			if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") && len(current.RepositoryContexts()) > 0 {
+				if issue, found := e.repo.Issue(strings.TrimSpace(current.ExecutionContext.IssueID)); found && issueIsTestScope(issue) {
+					prompt += e.designRepairBranchInstruction()
+				}
+			}
 			if current.ExecutionContext.SharedScheduleID != "" {
 				version, assetErr := e.repo.SharedScheduleVersion(current.ExecutionContext.SharedScheduleID, current.ExecutionContext.SharedScheduleVersion)
 				if assetErr != nil {
@@ -1624,6 +1629,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	if repoErr := e.applyDesignRepoBinding(runID, effectiveNode, sb.Workspace()); repoErr != nil {
 		failNode(repoErr, nodeRejects(node))
 		return
+	}
+	if strings.EqualFold(strings.TrimSpace(effectiveNode.ID), "design") {
+		if branchErr := e.applyDesignRepairBranches(runID, sb.Workspace(), output); branchErr != nil {
+			failNode(branchErr, nodeRejects(node))
+			return
+		}
 	}
 	if !shouldCommitNodeOutcome(current, current.Nodes[node.ID], executionGeneration, executionAttempt, true) {
 		return
