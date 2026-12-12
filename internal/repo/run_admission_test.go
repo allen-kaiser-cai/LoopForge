@@ -194,7 +194,7 @@ func TestProjectRunAdmissionRetainsAllStartedOutcomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		r, _ = s.RunState(r.ID)
-		r.Status = []string{"failed", "waiting", "cancelled"}[i%3]
+		r.Status = []string{"failed", "running", "cancelled"}[i%3]
 		if err := s.PutRun(r); err != nil {
 			t.Fatal(err)
 		}
@@ -514,7 +514,7 @@ func TestAdmissionCountsLegacyRowsWithoutBucket(t *testing.T) {
 		if i%2 == 1 {
 			ctx = domain.TelemetryContext{IssueID: "legacy-issue"}
 		}
-		if err := s.DB.Create(&runRow{ID: fmt.Sprintf("old-%d", i), Status: "waiting", ExecutionContext: jsonBytes(ctx)}).Error; err != nil {
+		if err := s.DB.Create(&runRow{ID: fmt.Sprintf("old-%d", i), Status: "running", ExecutionContext: jsonBytes(ctx)}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
