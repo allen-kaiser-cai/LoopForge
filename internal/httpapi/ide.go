@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -78,8 +79,7 @@ func (h *ideHandlers) task(c *gin.Context) {
 	if t.NodeID == "design" {
 		payload["designInstructions"] = "上传产物时 name 使用 requiredArtifacts 里的 name（如 solution），文件内容写入对应 path（如 solution.md）。" +
 			"solution.md 必须包含「## 仓库与分支建议」一节，逐行给出：仓库名 / 建议分支 / 判断依据。" +
-			"分支口径分两种：生产缺陷（线上问题、master 上已有代码）从 master 拉自己的修复分支，命名 hotfix-YYYYMMDD-姓名拼音-禅道号-中文短语；" +
-			"测试环境缺陷或需求开发中的缺陷，用该需求已有的开发分支、不要从 master 重建（否则会丢掉该需求还没上线的改动）。" +
+			branchRule() +
 			"平台按此绑定后续编码与发布仓库；分支请用 ide_branch_set 确认或修改，最终以开发设置为准。"
 	}
 	c.JSON(http.StatusOK, payload)
@@ -315,4 +315,16 @@ func (h *ideHandlers) branch(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, map[string]any{"ok": true, "branches": cleaned})
+}
+
+// defaultBranchRule 是分支命名与来源的默认口径；
+// 可用 LOOPFORGE_BRANCH_NAMING_RULE 覆盖（例如公司规范调整时无需改代码）。
+const defaultBranchRule = "分支口径分两种：生产缺陷（线上问题、master 上已有代码）从 master 拉自己的修复分支，命名 hotfix-YYYYMMDD-姓名拼音-禅道号-中文短语；" +
+	"测试环境缺陷或需求开发中的缺陷，用该需求已有的开发分支、不要从 master 重建（否则会丢掉该需求还没上线的改动）。"
+
+func branchRule() string {
+	if v := strings.TrimSpace(os.Getenv("LOOPFORGE_BRANCH_NAMING_RULE")); v != "" {
+		return v
+	}
+	return defaultBranchRule
 }

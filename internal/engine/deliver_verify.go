@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"log"
+	"os"
 	"strings"
 
 	"agentflow/internal/domain"
@@ -73,4 +74,11 @@ func (e *Engine) verifyDeliverMR(run domain.Run) error {
 		return fmt.Errorf("上线 MR 校验未通过：%s", strings.Join(problems, "；"))
 	}
 	return nil
+}
+
+// deliverMRVerifyEnabled 控制交付后是否向托管平台核实上线 MR。
+// LOOPFORGE_DELIVER_MR_VERIFY=off 可临时关闭（默认开启）。
+func deliverMRVerifyEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("LOOPFORGE_DELIVER_MR_VERIFY")))
+	return v != "off" && v != "false" && v != "0"
 }
