@@ -1168,7 +1168,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if ex.Kind == "codex" {
 				options.CodexContextWindow = runtime.CodexModelContextWindow(sb.credentialSnapshot().Codex.Models, ex.Model)
 			}
-			options.DisableBrowser = current.ExecutionContext.IsEvolutionReplay() || (!current.IsWorkspace() && !wf.BrowserVerification)
+			options.DisableBrowser = current.ExecutionContext.IsEvolutionReplay() || (!current.IsWorkspace() && !e.browserEnabledFor(current, wf, effectiveNode))
 			if requiresSubmit {
 				options.GateResultPath = gateResultPath(nodeControlKey(current, node.ID), attempt)
 			}
