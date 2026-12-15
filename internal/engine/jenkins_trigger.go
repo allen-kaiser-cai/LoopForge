@@ -105,6 +105,18 @@ func triggerJenkinsBuild(base, job, param, branch string) (string, error) {
 	return fmt.Sprintf("%s/%s/", base, jobPath), nil
 }
 
+// isMergeToTestNode 判断节点是否是「合并到测试分支」：id 为 mr_test，
+// 或名称同时提到 MR/合并 与 测试，避免流程编辑器改名后触发失效。
+func isMergeToTestNode(node domain.WorkflowNode) bool {
+	if strings.EqualFold(strings.TrimSpace(node.ID), "mr_test") {
+		return true
+	}
+	name := strings.ToLower(node.Name + " " + node.ID)
+	merge := strings.Contains(name, "mr") || strings.Contains(name, "merge") || strings.Contains(name, "合并")
+	test := strings.Contains(name, "test") || strings.Contains(name, "测试")
+	return merge && test
+}
+
 // triggerTestBuilds 在合并到 test 分支成功后，按仓库配置触发对应的测试环境构建。
 func (e *Engine) triggerTestBuilds(run domain.Run) {
 	globalBase := jenkinsURL()

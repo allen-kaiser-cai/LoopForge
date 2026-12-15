@@ -1690,7 +1690,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		return
 	}
 	e.persistCitedKnowledgeReads(runID, node.ID, executionAttempt)
-	if outcomeNode.Status == "succeeded" && strings.EqualFold(strings.TrimSpace(node.ID), "mr_test") {
+	if outcomeNode.Status == "succeeded" && isMergeToTestNode(node) {
 		e.triggerTestBuilds(current)
 	}
 	if decision != nil {
