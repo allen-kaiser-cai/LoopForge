@@ -92,11 +92,8 @@ func triggerJenkinsBuild(base, job, param, branch string) (string, error) {
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("jenkins returned %s", resp.Status)
 	}
-	buildURL := strings.TrimSuffix(target, "/buildWithParameters?"+url.Values{param: {branch}}.Encode())
-	if loc := resp.Header.Get("Location"); loc != "" {
-		return base + "/queue/item/" + strings.TrimPrefix(loc, "/queue/item/"), nil
-	}
-	return buildURL, nil
+	// 返回稳定的任务地址；队列项在构建开始后会消失，不作为链接。
+	return fmt.Sprintf("%s/job/%s/", base, url.PathEscape(job)), nil
 }
 
 // triggerTestBuilds 在合并到 test 分支成功后，按仓库配置触发对应的测试环境构建。
