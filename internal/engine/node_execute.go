@@ -1690,6 +1690,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		return
 	}
 	e.persistCitedKnowledgeReads(runID, node.ID, executionAttempt)
+	if outcomeNode.Status == "succeeded" && strings.EqualFold(strings.TrimSpace(node.ID), "mr_test") {
+		e.triggerTestBuilds(current)
+	}
 	if decision != nil {
 		var selected []domain.WorkflowEdge
 		for i, edge := range wf.Edges {

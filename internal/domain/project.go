@@ -172,6 +172,10 @@ type Repository struct {
 	UpdatedAt                  time.Time `json:"updatedAt"`
 
 	WorkBranchNaming *WorkBranchNaming `json:"workBranchNaming,omitempty"`
+	// JenkinsTestJob 是该仓库在 Jenkins 上的测试环境构建任务名；为空表示不自动触发。
+	JenkinsTestJob string `json:"jenkinsTestJob,omitempty"`
+	// JenkinsBranchParam 是任务的分支参数名（如 mbranchs / buildByBranch），留空默认 mbranchs。
+	JenkinsBranchParam string `json:"jenkinsBranchParam,omitempty"`
 	// PreferredSandboxID applies to LOOPs that select their sandbox automatically.
 	PreferredSandboxID string `json:"preferredSandboxId,omitempty"`
 }
