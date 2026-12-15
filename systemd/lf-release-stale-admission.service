@@ -1,0 +1,7 @@
+[Unit]
+Description=Release LoopForge admission slots of cancelled runs whose workspace is gone
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/lf-maintenance/release-stale-admission.py

@@ -1,0 +1,10 @@
+[Unit]
+Description=LoopForge ERP ZenTao bug ingest
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/lf-sync/env
+EnvironmentFile=-/opt/lf-orchestrator/env
+EnvironmentFile=-/opt/lf-notify/env
+ExecStart=/usr/bin/python3 /opt/lf-sync/erp_ingest.py

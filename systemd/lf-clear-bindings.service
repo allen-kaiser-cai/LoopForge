@@ -1,0 +1,6 @@
+[Unit]
+Description=Clear stale LoopForge workspace bindings of waiting runs
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lf-maintenance/clear-stale-bindings.sh

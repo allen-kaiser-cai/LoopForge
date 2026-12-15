@@ -1,0 +1,6 @@
+[Unit]
+Description=LoopForge three-stage chain dispatcher
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/lf-orchestrator/env
+ExecStart=/usr/bin/python3 /opt/lf-orchestrator/chain.py

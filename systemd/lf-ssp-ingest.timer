@@ -1,0 +1,8 @@
+[Unit]
+Description=Run SSP bug ingest every 2 minutes
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=120
+Unit=lf-ssp-ingest.service
+[Install]
+WantedBy=timers.target

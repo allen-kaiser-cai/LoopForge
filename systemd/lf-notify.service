@@ -1,0 +1,9 @@
+[Unit]
+Description=LoopForge approval notifier
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/lf-notify
+EnvironmentFile=/opt/lf-notify/env
+ExecStart=/usr/bin/python3 /opt/lf-notify/notify.py

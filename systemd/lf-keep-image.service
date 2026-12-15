@@ -1,0 +1,8 @@
+[Unit]
+Description=Keep LoopForge release sandbox image cached
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/lf-scripts/keep_sandbox_images.py

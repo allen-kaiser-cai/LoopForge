@@ -1,0 +1,8 @@
+[Unit]
+Description=LoopForge robot ZenTao bug ingest
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/lf-sync/env
+EnvironmentFile=-/opt/lf-orchestrator/env
+EnvironmentFile=-/opt/lf-notify/env
+ExecStart=/usr/bin/python3 /opt/lf-sync/robot_ingest.py

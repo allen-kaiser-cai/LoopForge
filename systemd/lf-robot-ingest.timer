@@ -1,0 +1,8 @@
+[Unit]
+Description=Run robot bug ingest every 2 minutes
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=120
+Unit=lf-robot-ingest.service
+[Install]
+WantedBy=timers.target

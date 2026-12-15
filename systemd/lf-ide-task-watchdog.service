@@ -1,0 +1,6 @@
+[Unit]
+Description=LoopForge IDE interactive task reminder and timeout watchdog
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/lf-maintenance/ide-task-watchdog.py

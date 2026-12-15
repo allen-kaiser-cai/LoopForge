@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep LoopForge release sandbox image cached
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+Unit=lf-keep-image.service
+
+[Install]
+WantedBy=timers.target
