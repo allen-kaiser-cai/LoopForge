@@ -908,13 +908,20 @@ function sopPane(issue,data){
 function artifactsPane(data){
   const all=data.artifactsAll||[];
   if(all.length){
+    // 过程类产物（复盘、仓库快照、节点决策）默认折叠，避免与交付物混在一起显得重复。
+    const PROCESS=new Set(['loop-retro','repository-patch','decision']);
     const groups={};
     all.forEach(a=>{const key=(a.runId||'')+'|'+(a.workflowName||a.workflowId||'');(groups[key]=groups[key]||[]).push(a)});
+    const nodeGrid=items=>{
+      const byNode={};items.forEach(a=>{(byNode[a.nodeName||a.nodeId]=byNode[a.nodeName||a.nodeId]||[]).push(a)});
+      return Object.entries(byNode).map(([node,list])=>`<div style="margin:8px 0"><div class="muted" style="font-size:11px;margin-bottom:5px">${escapeHTML(node)}</div><div class="artifact-grid" style="padding:0">${list.map(a=>`<div class="artifact-card" data-artifact="${escapeHTML(a.id)}" data-artifact-run="${escapeHTML(a.runId||'')}"><b>${escapeHTML(a.name)}</b><span>${escapeHTML(a.path)}</span><small>attempt ${a.attempt||1} · ${Math.max(1,Math.ceil((a.size||0)/1024))} KB</small><code>${escapeHTML((a.sha256||'').slice(0,10))}…</code></div>`).join('')}</div></div>`).join('');
+    };
     return Object.values(groups).map(list=>{
       const first=list[0],name=first.workflowName||first.workflowId||'运行';
-      const byNode={};list.forEach(a=>{(byNode[a.nodeName||a.nodeId]=byNode[a.nodeName||a.nodeId]||[]).push(a)});
-      return `<div class="detail-section"><h3>${escapeHTML(name)}<span class="sub">Run ${escapeHTML((first.runId||'').slice(-10))} · ${escapeHTML(first.runStatus||'')}</span></h3>`+
-        Object.entries(byNode).map(([node,items])=>`<div style="margin:8px 0"><div class="muted" style="font-size:11px;margin-bottom:5px">${escapeHTML(node)}</div><div class="artifact-grid" style="padding:0">${items.map(a=>`<div class="artifact-card" data-artifact="${escapeHTML(a.id)}" data-artifact-run="${escapeHTML(a.runId||'')}"><b>${escapeHTML(a.name)}</b><span>${escapeHTML(a.path)}</span><small>attempt ${a.attempt||1} · ${Math.max(1,Math.ceil((a.size||0)/1024))} KB</small><code>${escapeHTML((a.sha256||'').slice(0,10))}…</code></div>`).join('')}</div></div>`).join('')+
+      const main=list.filter(a=>!PROCESS.has(a.name)),proc=list.filter(a=>PROCESS.has(a.name));
+      const body=main.length?nodeGrid(main):'<div class="detail-empty" style="padding:8px 0">本组只有过程产物，已收在下方。</div>';
+      const folded=proc.length?`<details class="artifact-process"><summary>过程产物（loop-retro / repository-patch / decision）· ${proc.length}</summary>${nodeGrid(proc)}</details>`:'';
+      return `<div class="detail-section"><h3>${escapeHTML(name)}<span class="sub">Run ${escapeHTML((first.runId||'').slice(-10))} · ${escapeHTML(first.runStatus||'')}</span></h3>`+body+folded+
         `<div style="margin-top:6px"><button class="button ghost small" data-open-run="${escapeHTML(first.runId||'')}">查看来源运行</button></div></div>`;
     }).join('');
   }
