@@ -69,7 +69,16 @@ func triggerJenkinsBuild(base, job, param, branch string) (string, error) {
 		resp.Body.Close()
 	}
 
-	target := fmt.Sprintf("%s/job/%s/buildWithParameters?%s", base, url.PathEscape(job), url.Values{param: {branch}}.Encode())
+	// job 支持 "文件夹/任务" 形式：/job/<文件夹>/job/<任务>/
+	segments := strings.Split(job, "/")
+	parts := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		if seg = strings.TrimSpace(seg); seg != "" {
+			parts = append(parts, "job/"+url.PathEscape(seg))
+		}
+	}
+	jobPath := strings.Join(parts, "/")
+	target := fmt.Sprintf("%s/%s/buildWithParameters?%s", base, jobPath, url.Values{param: {branch}}.Encode())
 	req, err := http.NewRequest(http.MethodPost, target, nil)
 	if err != nil {
 		return "", err
@@ -93,15 +102,12 @@ func triggerJenkinsBuild(base, job, param, branch string) (string, error) {
 		return "", fmt.Errorf("jenkins returned %s", resp.Status)
 	}
 	// 返回稳定的任务地址；队列项在构建开始后会消失，不作为链接。
-	return fmt.Sprintf("%s/job/%s/", base, url.PathEscape(job)), nil
+	return fmt.Sprintf("%s/%s/", base, jobPath), nil
 }
 
 // triggerTestBuilds 在合并到 test 分支成功后，按仓库配置触发对应的测试环境构建。
 func (e *Engine) triggerTestBuilds(run domain.Run) {
-	base := jenkinsURL()
-	if base == "" {
-		return
-	}
+	globalBase := jenkinsURL()
 	for _, rc := range run.RepositoryContexts() {
 		def, ok := e.repo.Repository(rc.RepositoryID)
 		if !ok {
@@ -109,6 +115,13 @@ func (e *Engine) triggerTestBuilds(run domain.Run) {
 		}
 		job := strings.TrimSpace(def.JenkinsTestJob)
 		if job == "" {
+			continue
+		}
+		base := strings.TrimSpace(def.JenkinsBaseURL)
+		if base == "" {
+			base = globalBase
+		}
+		if base == "" {
 			continue
 		}
 		param := strings.TrimSpace(def.JenkinsBranchParam)

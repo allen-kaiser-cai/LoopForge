@@ -176,6 +176,8 @@ type Repository struct {
 	JenkinsTestJob string `json:"jenkinsTestJob,omitempty"`
 	// JenkinsBranchParam 是任务的分支参数名（如 mbranchs / buildByBranch），留空默认 mbranchs。
 	JenkinsBranchParam string `json:"jenkinsBranchParam,omitempty"`
+	// JenkinsBaseURL 覆盖默认 Jenkins 地址（前端项目在另一台 Jenkins 上）。
+	JenkinsBaseURL string `json:"jenkinsBaseUrl,omitempty"`
 	// PreferredSandboxID applies to LOOPs that select their sandbox automatically.
 	PreferredSandboxID string `json:"preferredSandboxId,omitempty"`
 }
