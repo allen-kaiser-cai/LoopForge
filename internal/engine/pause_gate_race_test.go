@@ -75,7 +75,7 @@ func TestPauseRacingHumanGateKeepsDecisionAvailable(t *testing.T) {
 	if _, err := s.RequestRunPause(stale.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Approve(stale.ID, "accept", "批准"); err != nil {
+	if err := e.Approve(stale.ID, "accept", "批准", ApprovalActor{}); err != nil {
 		t.Fatalf("approve with stale pause flag failed: %v", err)
 	}
 	got, _ = s.RunState(stale.ID)
@@ -103,7 +103,7 @@ func TestPauseRacingHumanGateKeepsDecisionAvailable(t *testing.T) {
 			got.Status, got.PauseRequested, got.Nodes["accept"].Status)
 	}
 	// After the flag is dropped the gate is approvable again.
-	if err := e.Approve(panel.ID, "accept", "批准"); err != nil {
+	if err := e.Approve(panel.ID, "accept", "批准", ApprovalActor{}); err != nil {
 		t.Fatalf("approve after resume failed: %v", err)
 	}
 }
@@ -133,7 +133,7 @@ func TestPauseAtWithNothingToParkSettlesAtGateAndDropsFlag(t *testing.T) {
 			got.Status, got.PauseRequested, got.Nodes["accept"].Status)
 	}
 	// The gate decision stays available after the absorbed pause.
-	if err := e.Approve(racing.ID, "accept", "批准"); err != nil {
+	if err := e.Approve(racing.ID, "accept", "批准", ApprovalActor{}); err != nil {
 		t.Fatalf("approve after absorbed pause failed: %v", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestApproveStaysBlockedWhenPauseParkedCheckpoint(t *testing.T) {
 	if _, err := s.RequestRunPause(pausedScript.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Approve(pausedScript.ID, "work", "批准"); err == nil || !strings.Contains(err.Error(), "not waiting for approval") {
+	if err := e.Approve(pausedScript.ID, "work", "批准", ApprovalActor{}); err == nil || !strings.Contains(err.Error(), "not waiting for approval") {
 		t.Fatalf("approve on user-paused node err = %v", err)
 	}
 	if err := e.ResumePaused(pausedScript.ID, "继续"); err != nil {
@@ -239,7 +239,7 @@ func TestParallelGateCannotConsumePauseBeforeSiblingParks(t *testing.T) {
 	if _, err := s.RequestRunPause(run.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Approve(run.ID, "accept", "too early"); err == nil {
+	if err := e.Approve(run.ID, "accept", "too early", ApprovalActor{}); err == nil {
 		t.Fatal("approval consumed a pause while a parallel step was still running")
 	}
 	current, ok := s.RunState(run.ID)
@@ -291,7 +291,7 @@ func TestApprovalPreservesConcurrentRunControl(t *testing.T) {
 			}
 
 			// Existing clients may omit a node expectation.
-			err := e.Approve(run.ID, "accept", "Approval from the old snapshot")
+			err := e.Approve(run.ID, "accept", "Approval from the old snapshot", ApprovalActor{})
 			if !interleaved || raceErr != nil {
 				t.Fatalf("control did not interleave: issued=%v err=%v", interleaved, raceErr)
 			}
@@ -340,7 +340,7 @@ func TestGatePauseSettlementPreservesConcurrentDecision(t *testing.T) {
 			decide := func() {
 				interleaved = true
 				if tt.approve {
-					decisionErr = control.Approve(run.ID, "accept", "Concurrent approval")
+					decisionErr = control.Approve(run.ID, "accept", "Concurrent approval", ApprovalActor{})
 				} else {
 					decisionErr = control.Cancel(run.ID)
 				}

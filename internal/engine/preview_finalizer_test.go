@@ -497,7 +497,7 @@ func TestMultiRepositoryPreviewBuildArchivesItsAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := engine.Approve(run.ID, "approve", ""); err != nil {
+	if err := engine.Approve(run.ID, "approve", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, store, run.ID, "succeeded")

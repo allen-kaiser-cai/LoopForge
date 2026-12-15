@@ -648,7 +648,7 @@ func TestConditionalRoutingRefreshRejectsNewConditionsOnCompletedNode(t *testing
 	if unchanged.WorkflowSnapshot.Version != old.WorkflowSnapshot.Version || unchanged.Nodes["large"] != nil || unchanged.Nodes["approval"].Status != "waiting_approval" {
 		t.Fatalf("rejected refresh changed run: %+v", unchanged)
 	}
-	if err := e.Approve(r.ID, "approval", ""); err != nil {
+	if err := e.Approve(r.ID, "approval", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, r.ID, "succeeded")
@@ -745,7 +745,7 @@ func TestConditionalRoutingRefreshAllowsPendingHumanGateWithoutRoute(t *testing.
 	}
 	// The refresh is only useful if the parked gate can actually be approved
 	// afterwards: no conditions left means no decision to produce.
-	if err := e.Approve(r.ID, "classify", ""); err != nil {
+	if err := e.Approve(r.ID, "classify", "", ApprovalActor{}); err != nil {
 		t.Fatalf("approve after refresh: %v", err)
 	}
 	approved, ok := s.RunState(r.ID)
@@ -793,7 +793,7 @@ func TestConditionalRoutingRefreshAllowsPendingGateOnNonRoutingNode(t *testing.T
 	if err := e.RefreshRunSOP(r.ID); err != nil {
 		t.Fatalf("refresh should be allowed for a node without conditional edges, got %v", err)
 	}
-	if err := e.Approve(r.ID, "delivery", ""); err != nil {
+	if err := e.Approve(r.ID, "delivery", "", ApprovalActor{}); err != nil {
 		t.Fatalf("approve after refresh: %v", err)
 	}
 	approved, ok := s.RunState(r.ID)
@@ -1081,7 +1081,7 @@ func TestConditionalRoutingRejectChangesRoute(t *testing.T) {
 	if err := s.PutAgent(domain.AgentDefinition{ID: "router-reject", Name: "router", ExecutorID: "mock", Prompt: "[[mock:route=large]]"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Reject(r.ID, domain.RejectRequest{NodeID: "approval", TargetID: "classify", Reason: "change route"}); err != nil {
+	if err := e.Reject(r.ID, domain.RejectRequest{NodeID: "approval", TargetID: "classify", Reason: "change route"}, ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	// Reject persists "running" synchronously; the next waiting state belongs to the new attempt.
@@ -1090,7 +1090,7 @@ func TestConditionalRoutingRejectChangesRoute(t *testing.T) {
 	if second.Nodes["classify"].Attempt != 2 || second.Nodes["small"].Status != "skipped" || second.Nodes["large"].Status != "succeeded" || second.Nodes["delivery"].Status != "succeeded" {
 		t.Fatalf("changed route: classify=%+v small=%+v large=%+v delivery=%+v", second.Nodes["classify"], second.Nodes["small"], second.Nodes["large"], second.Nodes["delivery"])
 	}
-	if err := e.Approve(r.ID, "approval", ""); err != nil {
+	if err := e.Approve(r.ID, "approval", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, r.ID, "succeeded")
@@ -1120,7 +1120,7 @@ func TestConditionalRoutingHumanRouteAppliesOnlyAfterApproval(t *testing.T) {
 	if waiting.Nodes["classify"].Status != "waiting_approval" || waiting.Nodes["classify"].RouteDecision != nil {
 		t.Fatalf("human route must wait without committing a decision: %+v", waiting.Nodes["classify"])
 	}
-	if err := e.Approve(r.ID, "classify", "route confirmed"); err != nil {
+	if err := e.Approve(r.ID, "classify", "route confirmed", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, r.ID, "succeeded")
@@ -1162,7 +1162,7 @@ func TestConditionalRoutingHumanRouteIsClearedOnUpstreamReject(t *testing.T) {
 	if err := s.PutAgent(domain.AgentDefinition{ID: "human-reject-router", Name: "human reject router", ExecutorID: "mock", Prompt: "[[mock:gate=human]][[mock:route=large]]"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Reject(r.ID, domain.RejectRequest{NodeID: "classify", TargetID: "prepare", Reason: "route needs reconsideration"}); err != nil {
+	if err := e.Reject(r.ID, domain.RejectRequest{NodeID: "classify", TargetID: "prepare", Reason: "route needs reconsideration"}, ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, r.ID, "waiting")
@@ -1170,7 +1170,7 @@ func TestConditionalRoutingHumanRouteIsClearedOnUpstreamReject(t *testing.T) {
 	if second.Nodes["classify"].RouteDecision != nil || second.Nodes["small"].Status != "pending" || second.Nodes["large"].Status != "pending" {
 		t.Fatalf("reject must clear old route before rerun: classify=%+v small=%+v large=%+v", second.Nodes["classify"], second.Nodes["small"], second.Nodes["large"])
 	}
-	if err := e.Approve(r.ID, "classify", "new route confirmed"); err != nil {
+	if err := e.Approve(r.ID, "classify", "new route confirmed", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, r.ID, "succeeded")

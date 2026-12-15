@@ -186,7 +186,7 @@ fi`},
 		current, ok := store.Run(run.ID)
 		return ok && current.Status == "waiting"
 	})
-	if err := e.Reject(run.ID, domain.RejectRequest{NodeID: "approve", TargetID: "review", Reason: "redo review"}); err != nil {
+	if err := e.Reject(run.ID, domain.RejectRequest{NodeID: "approve", TargetID: "review", Reason: "redo review"}, engine.ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 15*time.Second, "second approval", func() bool {
@@ -205,7 +205,7 @@ fi`},
 	if !ok || decision.Attempt != 2 || decision.Stale {
 		t.Fatalf("in-place rewritten artifact = %+v (found %v)", decision, ok)
 	}
-	if err := e.Approve(run.ID, "approve", ""); err != nil {
+	if err := e.Approve(run.ID, "approve", "", engine.ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 15*time.Second, "run completion", func() bool {

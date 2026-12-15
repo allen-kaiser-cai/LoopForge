@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"agentflow/internal/domain"
+	"agentflow/internal/engine"
 )
 
 func TestSOPRunnerArtifactHandoffReachesApprovalAndCompletes(t *testing.T) {
@@ -97,7 +98,7 @@ func TestSOPRunnerArtifactHandoffReachesApprovalAndCompletes(t *testing.T) {
 	if current.Nodes["finish"].Status != "pending" {
 		t.Fatal("downstream ran before approval")
 	}
-	if err := eng.Approve(run.ID, "approval", "verified"); err != nil {
+	if err := eng.Approve(run.ID, "approval", "verified", engine.ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 15*time.Second, "SOP completion after human approval", func() bool {

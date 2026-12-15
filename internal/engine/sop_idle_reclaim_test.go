@@ -405,7 +405,7 @@ func TestSOPIdleReclaimBorrowedAdmissionLetsOwnerReclaim(t *testing.T) {
 	if got, _ := s.RunState(owner.ID); got.WorkspaceCleanedAt.IsZero() {
 		t.Fatal("released borrower still blocked the owner from reclaiming")
 	}
-	if err := e.Approve(run.ID, "work", ""); err != nil {
+	if err := e.Approve(run.ID, "work", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	assertSOPRestoredAndSucceeded(t, s, run.ID)
@@ -434,15 +434,15 @@ func TestSOPIdleReclaimControlsRestoreWhenAdmitted(t *testing.T) {
 		{"retry with free slot", "failed", false, false, func(e *Engine, id string) error { return e.Retry(id, "", "", "") }},
 		{"retry", "failed", false, true, func(e *Engine, id string) error { return e.Retry(id, "", "", "") }},
 		{"resume", "waiting", true, true, func(e *Engine, id string) error { return e.ResumePaused(id, "") }},
-		{"approve", "waiting", false, true, func(e *Engine, id string) error { return e.Approve(id, "work", "") }},
-		{"approve with free slot", "waiting", false, false, func(e *Engine, id string) error { return e.Approve(id, "work", "") }},
+		{"approve", "waiting", false, true, func(e *Engine, id string) error { return e.Approve(id, "work", "", ApprovalActor{}) }},
+		{"approve with free slot", "waiting", false, false, func(e *Engine, id string) error { return e.Approve(id, "work", "", ApprovalActor{}) }},
 		{"pass", "failed", false, true, func(e *Engine, id string) error { return e.Pass(id, "work", "") }},
 		{"pass with free slot", "failed", false, false, func(e *Engine, id string) error { return e.Pass(id, "work", "") }},
 		{"reject", "waiting", false, true, func(e *Engine, id string) error {
-			return e.Reject(id, domain.RejectRequest{NodeID: "work", TargetID: "work"})
+			return e.Reject(id, domain.RejectRequest{NodeID: "work", TargetID: "work"}, ApprovalActor{})
 		}},
 		{"reject with free slot", "waiting", false, false, func(e *Engine, id string) error {
-			return e.Reject(id, domain.RejectRequest{NodeID: "work", TargetID: "work"})
+			return e.Reject(id, domain.RejectRequest{NodeID: "work", TargetID: "work"}, ApprovalActor{})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -537,7 +537,7 @@ func TestSOPIdleReclaimPromotedRunnerRestoresBeforeDispatch(t *testing.T) {
 		paused                      bool
 		activate                    func(*Engine, string) error
 	}{
-		{"approve with queued cleanup", "waiting", domain.RunnerTaskQueued, false, func(e *Engine, id string) error { return e.Approve(id, "work", "") }},
+		{"approve with queued cleanup", "waiting", domain.RunnerTaskQueued, false, func(e *Engine, id string) error { return e.Approve(id, "work", "", ApprovalActor{}) }},
 		{"retry after cleanup", "failed", domain.RunnerTaskSuccess, false, func(e *Engine, id string) error { return e.Retry(id, "", "", "") }},
 		{"resume after cleanup", "waiting", domain.RunnerTaskSuccess, true, func(e *Engine, id string) error { return e.ResumePaused(id, "") }},
 	} {
@@ -687,7 +687,7 @@ func TestSOPIdleReclaimRestoresOnAReplacementCloudWorker(t *testing.T) {
 		t.Fatal("worker marked a durably archived code workspace as lost")
 	}
 	freeSlot := putSOPSlotHolders(t, s, ec, repo.ProjectRunLimit)
-	if err := workerB.Approve(run.ID, "work", ""); err != nil {
+	if err := workerB.Approve(run.ID, "work", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.RunState(run.ID); got.Status != "queued" || got.WorkspaceCleanedAt.IsZero() {

@@ -50,7 +50,7 @@ func TestAgentNotificationsFollowRealGateAndApprovalEvents(t *testing.T) {
 			t.Fatalf("approval follow-up is due too early: %+v", item)
 		}
 	}
-	if err = e.Approve(run.ID, "agent", ""); err != nil {
+	if err = e.Approve(run.ID, "agent", "", ApprovalActor{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, s, run.ID, "succeeded")

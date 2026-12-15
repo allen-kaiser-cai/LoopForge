@@ -113,7 +113,7 @@ func TestConditionalRoutingReplayChecksOnlySelectedRoles(t *testing.T) {
 				}
 			}
 			if tc.reject {
-				err = e.Reject(r.ID, domain.RejectRequest{NodeID: "approval", TargetID: "classify", Reason: "reroute"})
+				err = e.Reject(r.ID, domain.RejectRequest{NodeID: "approval", TargetID: "classify", Reason: "reroute"}, ApprovalActor{})
 			} else {
 				err = e.Retry(r.ID, "classify", "reroute", "")
 			}

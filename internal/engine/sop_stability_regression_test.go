@@ -63,11 +63,11 @@ func TestRejectClearsStalePauseRequestedAndResetsNodeFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Rejecting to an invalid target (downstream/unrelated) must fail.
-	if err := eng.Reject(run.ID, domain.RejectRequest{NodeID: "plan", TargetID: "review", Reason: "bad target"}); err == nil {
+	if err := eng.Reject(run.ID, domain.RejectRequest{NodeID: "plan", TargetID: "review", Reason: "bad target"}, ApprovalActor{}); err == nil {
 		t.Fatal("expected rejecting to downstream target to fail")
 	}
 
-	err = eng.Reject(run.ID, domain.RejectRequest{NodeID: "review", TargetID: "plan", Reason: "fix plan"}, NodeExpectation{
+	err = eng.Reject(run.ID, domain.RejectRequest{NodeID: "review", TargetID: "plan", Reason: "fix plan"}, ApprovalActor{}, NodeExpectation{
 		NodeID:  "review",
 		Status:  "waiting_approval",
 		Attempt: 1,
