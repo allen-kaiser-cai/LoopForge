@@ -64,6 +64,12 @@ def reconcile_closed_bugs(bugs):
             continue
         if str(b.get("status") or "") not in closed_states:
             continue
+        # 平台自动回写的「已解决」（操作账号为服务账号）不再反向关闭平台工作项，
+        # 否则会在测试验收通过后误关生产发布流程。人工解决/关闭仍按原逻辑同步。
+        if str(b.get("status") or "") == "resolved":
+            resolved_by = ((b.get("resolvedBy") or {}).get("account") or "").strip()
+            if resolved_by and resolved_by == getattr(z, "ZT_ACCOUNT", ""):
+                continue
         issue_id = f"iss-zt-{bid}"
         st, res = z.lf("GET", f"/api/issues/{issue_id}")
         if st != 200:
