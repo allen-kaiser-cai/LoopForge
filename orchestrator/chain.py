@@ -17,16 +17,16 @@ RELEASE_FE = {
     "erp": "erp-bug-release-fe",
 }
 PROJECT_FLOWS = {
-    "ssp": {"clarify": "ssp-bug-clarify", "dev": "ssp-bug-dev-v2",
+    "ssp": {"clarify": "ssp-bug-clarify", "quick_fix": "ssp-bug-quick-fix", "dev": "ssp-bug-dev-v2",
             "release_test": "ssp-bug-release-test",
             "release": "ssp-bug-release-v2", "release_fe": "ssp-bug-release-fe"},
-    "erp": {"clarify": "erp-bug-clarify", "dev": "erp-bug-dev-v2",
+    "erp": {"clarify": "erp-bug-clarify", "quick_fix": "erp-bug-quick-fix", "dev": "erp-bug-dev-v2",
             "release_test": "erp-bug-release-test",
             "release": "erp-bug-release", "release_fe": "erp-bug-release-fe"},
-    "platform": {"clarify": "platform-bug-clarify", "dev": "platform-bug-dev-v2",
+    "platform": {"clarify": "platform-bug-clarify", "quick_fix": "platform-bug-quick-fix", "dev": "platform-bug-dev-v2",
             "release_test": "platform-bug-release-test",
                  "release": "platform-bug-release-v2", "release_fe": "platform-bug-release-fe"},
-    "robot": {"clarify": "robot-bug-clarify", "dev": "robot-bug-dev-v2",
+    "robot": {"clarify": "robot-bug-clarify", "quick_fix": "robot-bug-quick-fix", "dev": "robot-bug-dev-v2",
             "release_test": "robot-bug-release-test",
               "release": "robot-bug-release-v2", "release_fe": "robot-bug-release-fe"},
 }
@@ -711,6 +711,131 @@ def copy_run_branches_to_issue(issue_id, run_id):
         body["baseBranch"] = next(iter(branches.values()))
     api("/api/issues", "PUT", body)
 
+
+import datetime as _dt
+
+L1_MAX_FILES = 2
+L1_MAX_LINES = 50
+L1_LOCK_FILES = {"pom.xml", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"}
+
+
+def api_raw(path):
+    """读取非 JSON 响应（例如产物原文）。"""
+    req = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def l1_patch_files(patch_text):
+    """解析 git diff：返回 {路径: 变动行数}。"""
+    files = {}
+    cur = None
+    for line in patch_text.splitlines():
+        if line.startswith("diff --git "):
+            idx = line.rfind(" b/")
+            cur = line[idx + 3:].strip() if idx != -1 else line.split()[-1]
+            files.setdefault(cur, 0)
+        elif cur is None:
+            continue
+        elif line.startswith(("+++ ", "--- ", "@@", "index ", "new file", "deleted file", "similarity", "rename ", "Binary files", "\\ No newline")):
+            continue
+        elif line.startswith("+") or line.startswith("-"):
+            files[cur] = files.get(cur, 0) + 1
+    return files
+
+
+def l1_forbidden_reason(path):
+    low = path.lower()
+    base = low.rsplit("/", 1)[-1]
+    if "/entity/" in "/" + low or "/mapper/" in "/" + low or low.endswith(".sql"):
+        return "触碰受限路径（entity/mapper/sql）"
+    if base.startswith("application") and base.endswith(".properties"):
+        return "修改了 application*.properties"
+    if "/auth/" in "/" + low or "/security/" in "/" + low or "permission" in low or "authz" in low:
+        return "触碰权限相关路径"
+    return ""
+
+
+def l1_limit_violation(run_id, issue):
+    """检查 L1 改动是否超出限制；返回空串表示合规。"""
+    repos = issue.get("repositoryIds") or []
+    if len(repos) > 1:
+        return "改动仓库数 %d 超过上限 1" % len(repos)
+    st, run = api("/api/runs/" + run_id)
+    if st != 200:
+        return "无法读取运行以校验改动范围"
+    art = None
+    for a in (run.get("artifacts") or []):
+        if (a.get("name") or "") == "change-patch" or (a.get("path") or "").endswith("change.patch"):
+            art = a
+            break
+    if not art:
+        return "未找到 change.patch，无法校验改动范围"
+    st2, patch = api_raw("/api/runs/%s/artifacts/%s" % (run_id, art.get("id")))
+    if st2 != 200 or not patch.strip():
+        return "change.patch 为空或读取失败，无法校验改动范围"
+    files = l1_patch_files(patch)
+    if not files:
+        return "change.patch 中没有可识别的改动"
+    counted = {p: n for p, n in files.items() if p.rsplit("/", 1)[-1].lower() not in L1_LOCK_FILES}
+    if len(counted) > L1_MAX_FILES:
+        return "改动文件数 %d 超过上限 %d" % (len(counted), L1_MAX_FILES)
+    total = sum(files.values())
+    if total > L1_MAX_LINES:
+        return "改动行数 %d 超过上限 %d" % (total, L1_MAX_LINES)
+    for p in files:
+        why = l1_forbidden_reason(p)
+        if why:
+            return "文件 %s：%s" % (p, why)
+    return ""
+
+
+def user_login_by_id(uid):
+    try:
+        st, users = api("/api/users")
+        if st != 200:
+            return ""
+        lst = users if isinstance(users, list) else users.get("items", [])
+        for u in lst:
+            if u.get("id") == uid:
+                return u.get("loginName") or ""
+    except Exception:
+        pass
+    return ""
+
+
+def upgrade_l1_to_l2(issue_id, reason):
+    """L1 超限或失败：记录原因、升级为 L2 并派发澄清段。"""
+    st, res = api("/api/issues/" + issue_id)
+    if st != 200:
+        return False
+    issue = res.get("issue") or res
+    desc = issue.get("description") or ""
+    note = "\n\n## L1 快修超限，已自动升级 L2\n\n" + reason + "\n"
+    if "已自动升级 L2" not in desc:
+        desc += note
+    body = {"id": issue_id, "projectId": issue.get("projectId"), "title": issue.get("title"),
+            "description": desc, "status": "open", "priority": issue.get("priority") or "high",
+            "workflowId": flows_for(issue)["clarify"], "assigneeUserId": issue.get("assigneeUserId") or 1,
+            "branchLine": issue.get("branchLine") or "standard",
+            "repositoryIds": issue.get("repositoryIds") or [],
+            "baseBranch": issue.get("baseBranch") or "",
+            "repositoryBranches": issue.get("repositoryBranches") or {},
+            "fixMode": "L2", "modeUpgraded": True}
+    st2, _ = api("/api/issues", "PUT", body)
+    st3, _ = dispatch(issue_id, flows_for(issue)["clarify"])
+    login = user_login_by_id(issue.get("assigneeUserId") or 0)
+    logins = ["caiyihua"] + ([login] if login else [])
+    try:
+        ding_alert("### L1 快修超限，已自动升级 L2\n\n- 工作项：`%s`\n- 原因：%s\n\n已自动派发澄清段（L2 标准流程）。" % (issue_id, reason), tuple(dict.fromkeys(logins)))
+    except Exception as e:
+        print("l1 upgrade notify error", e)
+    print("l1 upgraded to L2", issue_id, "put", st2, "dispatch", st3, "reason", reason)
+    return st3 == 201
+
 def main():
     state = load_state()
     st, res = api("/api/runs?limit=100")
@@ -774,6 +899,27 @@ def main():
             st3, _ = dispatch(issue_id, rel)
             handled = st3 == 201
             print("chain dev->release", issue_id, st3, "" if handled else "FAILED")
+        elif status == "succeeded" and wf == flows.get("quick_fix"):
+            violation = l1_limit_violation(rid, issue)
+            if violation:
+                upgrade_l1_to_l2(issue_id, violation)
+                handled = True
+            else:
+                if has_any_active_run(issue_id):
+                    print("chain quick-fix->release skipped (active run exists)", issue_id)
+                    state[key] = int(time.time())
+                    save_state(state)
+                    handled = True
+                    continue
+                copy_run_branches_to_issue(issue_id, rid)
+                st_i, ires_i = api(f"/api/issues/{issue_id}")
+                if st_i == 200:
+                    issue = ires_i.get("issue") or ires_i
+                rel = release_workflow(issue)
+                _set_issue_workflow(issue_id, issue, rel)
+                st3, _ = dispatch(issue_id, rel)
+                handled = st3 == 201
+                print("chain quick-fix->release", issue_id, st3, "" if handled else "FAILED")
         elif status == "failed" and wf == flows["dev"]:
             target = dev_reassign_target(rid)
             if target.startswith("user:"):
@@ -804,6 +950,16 @@ def main():
                     st3, _ = dispatch(issue_id, flows["dev"])
                     handled = st3 == 201
                     print("chain dev retry (non-rework failure)", issue_id, st3)
+        elif status == "failed" and wf == flows.get("quick_fix"):
+            node_id, node_err, _ = failed_node_of(rid)
+            login = user_login_by_id(issue.get("assigneeUserId") or 0)
+            logins = ["caiyihua"] + ([login] if login else [])
+            try:
+                ding_alert("### L1 快修失败\n\n- 工作项：`%s`\n- 运行：`%s`\n- 节点：%s\n- 错误：%s\n\n请重试，或让责任人/组长用 ide_triage_choose 升级为 L2。" % (issue_id, rid, node_id, node_err[:400]), tuple(dict.fromkeys(logins)))
+            except Exception as e:
+                print("l1 failed notify error", e)
+            handled = True
+            print("chain quick-fix failed alert", issue_id, node_id)
         elif status == "failed" and wf in (flows["release"], flows["release_fe"]):
             node_id, node_err, _ = failed_node_of(rid)
             low = node_err.lower()

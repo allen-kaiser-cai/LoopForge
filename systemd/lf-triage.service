@@ -1,0 +1,10 @@
+[Unit]
+Description=LoopForge bug triage notifier and timeout watchdog
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/lf-orchestrator
+EnvironmentFile=-/opt/lf-orchestrator/env
+EnvironmentFile=-/opt/lf-notify/env
+ExecStart=/usr/bin/python3 /opt/lf-orchestrator/triage.py

@@ -333,7 +333,8 @@ def main():
             "description": z.description(b, "bug") + branch_note(b),
             "status": "open",
             "priority": "high",
-            "workflowId": CLARIFY,
+            "workflowId": "",
+            "triageDeadline": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 4 * 3600)),
             "assigneeUserId": user["id"],
             "branchLine": "standard",
             "repositoryIds": [],
@@ -345,11 +346,7 @@ def main():
         st, res = z.lf("PUT", "/api/issues", issue)
         print("  create:", st, res[:120])
         if st == 200:
-            st2, res2 = z.lf("POST", f"/api/issues/iss-zt-{bid}/dispatch", {"workflowId": CLARIFY})
-            print("  dispatch:", st2, res2[:120])
-            after = z.existing_markers(PROJECT)
-            if str(bid) in after:
-                notify(f"### 汇界禅道 #{bid} 已进入缺陷修复流程\n\n- 标题：{b.get('title')}\n- 责任人：{user.get('chineseName') or user.get('loginName')}\n\n流程：澄清 → 开发 → 发布")
+            print("  待分诊（4 小时内选择 L1/L2，未选择将自动按 L2 派发）")
             created += 1
         state["last_id"] = max(state["last_id"], bid)
         if created >= args.limit:
