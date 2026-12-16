@@ -1692,6 +1692,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	e.persistCitedKnowledgeReads(runID, node.ID, executionAttempt)
 	if outcomeNode.Status == "succeeded" && isMergeToTestNode(node) {
 		e.triggerTestBuilds(current)
+		e.triggerZenTaoWriteBack(current, "mr_test", zentaoActionConfirm)
 	}
 	if decision != nil {
 		var selected []domain.WorkflowEdge

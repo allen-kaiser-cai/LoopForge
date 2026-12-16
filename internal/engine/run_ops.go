@@ -276,7 +276,13 @@ func (e *Engine) Approve(runID, nodeID, humanContext string, actor ApprovalActor
 	r.Status = "running"
 	// Older clients can omit the node expectation. The run revision still
 	// protects a pause or cancellation that arrived after this approval read.
-	return e.persistControlDecision(runID, r, true)
+	if err := e.persistControlDecision(runID, r, true); err != nil {
+		return err
+	}
+	if isTestVerificationNode(wf, nodeID) {
+		e.triggerZenTaoWriteBack(r, nodeID, zentaoActionResolve)
+	}
+	return nil
 }
 
 // Pass marks a failed (or paused) node as succeeded so downstream can
