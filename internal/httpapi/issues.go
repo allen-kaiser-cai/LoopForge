@@ -448,6 +448,21 @@ func mergeIssueEdit(v, existing domain.Issue) domain.Issue {
 	if v.WorkflowID == "" {
 		v.WorkflowID = existing.WorkflowID
 	}
+	if v.FixMode == "" {
+		v.FixMode = existing.FixMode
+	}
+	if v.TriageDeadline.IsZero() {
+		v.TriageDeadline = existing.TriageDeadline
+	}
+	if v.TriageBy == 0 {
+		v.TriageBy = existing.TriageBy
+	}
+	if v.TriageAt.IsZero() {
+		v.TriageAt = existing.TriageAt
+	}
+	if !v.ModeUpgraded && existing.ModeUpgraded {
+		v.ModeUpgraded = true
+	}
 	if v.SOPBindings == nil && existing.SOPBindings != nil {
 		v.SOPBindings = existing.SOPBindings
 	}

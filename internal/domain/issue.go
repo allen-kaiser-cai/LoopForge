@@ -9,17 +9,17 @@ import (
 )
 
 type Issue struct {
-	ID             string `json:"id"`
-	ProjectID      string `json:"projectId"`
-	Number         int    `json:"number"`
-	Title          string `json:"title"`
-	Description    string `json:"description"`
-	Status         string `json:"status"`                // backlog, todo, in_progress, in_review, done, closed, blocked, cancelled
-	CloseSource    string `json:"closeSource,omitempty"` // manual, external; empty on older manually closed issues
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	Number      int    `json:"number"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Status      string `json:"status"`                // backlog, todo, in_progress, in_review, done, closed, blocked, cancelled
+	CloseSource string `json:"closeSource,omitempty"` // manual, external; empty on older manually closed issues
 	// Resolution is the tracker resolution (fixed/bydesign/duplicate/...).
-	Resolution  string `json:"resolution,omitempty"`
+	Resolution string `json:"resolution,omitempty"`
 	// CloseReason is a human-readable close reason for the platform UI.
-	CloseReason string `json:"closeReason,omitempty"`
+	CloseReason    string `json:"closeReason,omitempty"`
 	Priority       string `json:"priority"`
 	AssigneeType   string `json:"assigneeType,omitempty"` // member, agent
 	AssigneeID     string `json:"assigneeId,omitempty"`
@@ -58,6 +58,12 @@ type Issue struct {
 	Kind              string                  `json:"kind,omitempty"` // requirement, issue
 	Clarification     ClarificationAssessment `json:"clarification"`
 	Source            string                  `json:"source,omitempty"` // local, gongfeng, tapd
+	// 缺陷修复分诊：FixMode 空=待分诊；L1=快修；L2=标准。
+	FixMode        string    `json:"fixMode,omitempty"`
+	TriageDeadline time.Time `json:"triageDeadline,omitempty"`
+	TriageBy       int64     `json:"triageBy,omitempty"`
+	TriageAt       time.Time `json:"triageAt,omitempty"`
+	ModeUpgraded   bool      `json:"modeUpgraded,omitempty"`
 	// TapdID is an optional metrics-only link for a platform-created requirement.
 	// It does not create a tracker binding or authorize TAPD write-back.
 	TapdID      string       `json:"tapdId,omitempty"`

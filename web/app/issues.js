@@ -376,6 +376,8 @@ function issueOwnerAvatar(i){
   return `<span class="issue-assignee-avatar">${userAvatarHTML(user,48)}</span>`;
 }
 function issueStatusText(issue){
+  // 缺陷待分诊：尚未选择 L1/L2 时，状态展示为「待分诊」，不改变底层状态值。
+  if(issue&&(issue.kind||'')==='bug'&&!issue.fixMode&&issue.triageDeadline&&!['closed','cancelled','done'].includes(issue.status||''))return '待分诊';
   return issueStatusLabel(issueStatusBucket(issue));
 }
 function issueWaitingToExecute(i){
