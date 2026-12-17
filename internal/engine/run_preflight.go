@@ -165,6 +165,17 @@ func (e *Engine) PreflightSOPDefinition(ctx context.Context, wf domain.WorkflowD
 		}
 	}
 	autoAssign := e.selectSOPExecutionTarget(&ec, true)
+	if ec.WorkspaceRunID == "" && ec.ParentRunID == "" && !ec.ExecutionPinned &&
+		(strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "personal") || strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "cloud")) {
+		ec.ExecutionRunnerID = ""
+		ec.ExecutionPool = ""
+		ec.ExecutionMode = ""
+		ec.RunnerWorkspaceLayout = ""
+		if err := e.applyWorkflowExecutionTarget(wf, &ec); err != nil {
+			return out, err
+		}
+		autoAssign = false
+	}
 	if _, err := e.ResolveRunProjectCredentialEnv(ctx, domain.Run{WorkflowSnapshot: wf, ExecutionContext: ec}); err != nil {
 		return out, err
 	}
@@ -208,8 +219,15 @@ func (e *Engine) PreflightSOPDefinition(ctx context.Context, wf domain.WorkflowD
 		if found {
 			out.Target, out.Machine = "runner", cmp.Or(runner.Name, runner.ID)
 		}
-		if !found || runner.Status != domain.RunnerStatusOnline {
+		if !found {
 			return out, errors.New(lang.Text("所选执行机器当前离线，请上线后重试或切换执行机器", "The selected runner is offline. Start it before retrying or select another runner."))
+		}
+		if runner.Status != domain.RunnerStatusOnline {
+			if strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "personal") {
+				out.Warnings = append(out.Warnings, lang.Text("所选个人执行机器当前离线：派发后将排队，待机器上线后自动领取。", "The selected personal runner is offline; the run queues until the machine comes online."))
+			} else {
+				return out, errors.New(lang.Text("所选执行机器当前离线，请上线后重试或切换执行机器", "The selected runner is offline. Start it before retrying or select another runner."))
+			}
 		}
 		if profile.Driver != domain.SandboxDriverDocker && !runner.SupportsNativeSandbox(profile.Driver) {
 			return out, fmt.Errorf(lang.Text("所选执行机器不支持沙箱「%s」", "The selected runner does not support sandbox %q."), out.Sandbox)

@@ -545,13 +545,13 @@ async function refreshOpenIssue(issues,runs,opt){
   if(!keepClarifyStream&&state.drawerOpen&&state.issueDetailData===detail&&detail.issue===issue)renderIssueDetailTab();
 }
 function fillIssueRepositories(projectId,selected){
-  const f=$('#issueForm'),project=(state.data.projects||[]).find(p=>p.id===projectId),repos=(state.data.repositories||[]).filter(r=>r.projectId===projectId),box=$('#issueRepoChecks');
+  const f=$('#issueForm'),project=(state.data.projects||[]).find(p=>p.id===projectId),repos=(state.data.repositories||[]).filter(r=>r.projectId===projectId||!r.projectId),box=$('#issueRepoChecks');
   if(!box)return;
   const def=project?.defaultRepositoryId;
   const sel=Array.isArray(selected)?selected:(selected?[selected]:repos.map(r=>r.id));
   box.innerHTML=repos.map(r=>{
     const checked=sel.includes(r.id)?' checked':'';
-    return `<label class="repo-check"><input type="checkbox" value="${escapeHTML(r.id)}"${checked}><span>${escapeHTML(r.name)} · ${escapeHTML(r.defaultBranch)}${r.id===def?'（默认）':''}</span></label>`;
+    return `<label class="repo-check"><input type="checkbox" value="${escapeHTML(r.id)}"${checked}><span>${escapeHTML(r.name)} · ${escapeHTML(r.defaultBranch)}${!r.projectId?'（共享）':''}${r.id===def?'（默认）':''}</span></label>`;
   }).join('');
 }
 function selectedIssueRepositoryIds(){
@@ -758,7 +758,7 @@ function selectedImportTAPDRepositoryIds(){
 function setImportTAPDRepositoryIds(ids){
   const host=$('#importTAPDRepository');
   if(!host)return;
-  const repos=(state.data.repositories||[]).filter(r=>r.projectId===state.projectFilter);
+  const repos=(state.data.repositories||[]).filter(r=>r.projectId===state.projectFilter||!r.projectId);
   const known=new Set(repos.map(r=>r.id));
   host.dataset.ids=JSON.stringify([...new Set((ids||[]).filter(id=>known.has(id)))]);
   renderImportTAPDRepositoryPicker();
@@ -766,7 +766,7 @@ function setImportTAPDRepositoryIds(ids){
 function renderImportTAPDRepositoryPicker(){
   const host=$('#importTAPDRepository');
   if(!host)return;
-  const repos=(state.data.repositories||[]).filter(r=>r.projectId===state.projectFilter);
+  const repos=(state.data.repositories||[]).filter(r=>r.projectId===state.projectFilter||!r.projectId);
   const selected=selectedImportTAPDRepositoryIds();
   const chosen=new Set(selected);
   const leftover=repos.filter(r=>!chosen.has(r.id));

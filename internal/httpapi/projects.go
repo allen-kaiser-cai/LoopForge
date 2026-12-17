@@ -105,6 +105,9 @@ func (h *projectsHandlers) projects(c *gin.Context) {
 			if v.SOPPlaybooks == nil {
 				v.SOPPlaybooks = existing.SOPPlaybooks
 			}
+			if v.BranchLines == nil {
+				v.BranchLines = existing.BranchLines
+			}
 		}
 		if err := h.applyProjectPlaybook(&v); err != nil {
 			c.JSON(400, map[string]string{"error": err.Error()})

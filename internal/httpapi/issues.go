@@ -420,6 +420,9 @@ func mergeIssueEdit(v, existing domain.Issue) domain.Issue {
 	if v.Source == "" {
 		v.Source = existing.Source
 	}
+	if v.BranchLine == "" {
+		v.BranchLine = existing.BranchLine
+	}
 	if v.ReporterUserID == 0 {
 		v.ReporterUserID = existing.ReporterUserID
 	}
@@ -828,7 +831,7 @@ func (h issuesHandlers) bindIssueRepositories(v *domain.Issue) error {
 	repositories := make([]domain.Repository, 0, len(ids))
 	for _, id := range ids {
 		repository, ok := h.repo.Repository(id)
-		if !ok || repository.ProjectID != v.ProjectID {
+		if !ok || (repository.ProjectID != "" && repository.ProjectID != v.ProjectID) {
 			return fmt.Errorf("repository must belong to issue project")
 		}
 		repositories = append(repositories, repository)

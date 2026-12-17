@@ -26,6 +26,7 @@ type sopExecutorAccess struct {
 	usesRunner      bool
 	execution       domain.TelemetryContext
 	sharedCodeBuddy bool
+	preferred       string
 }
 
 func (e *Engine) sopExecutorAccess(ec domain.TelemetryContext) sopExecutorAccess {
@@ -38,6 +39,7 @@ func newSOPExecutorAccess(s *repo.Store, ec domain.TelemetryContext) sopExecutor
 	return sopExecutorAccess{
 		user: user, runner: runner, usesRunner: ec.ExecutionRunnerID != "", execution: ec,
 		sharedCodeBuddy: resolveCodeBuddyCredential(s, user.ID).Sponsored,
+		preferred:       s.PreferredExecutorID(ec.ResponsibleUserID),
 	}
 }
 
@@ -135,6 +137,13 @@ func (a sopExecutorAccess) credentialSource(kind string) string {
 }
 
 func (a sopExecutorAccess) defaults() domain.AssistantDefaults {
+	if strings.TrimSpace(a.user.AssistantDefaults.Executor) == "" {
+		if legacy := strings.TrimSpace(a.preferred); legacy != "" {
+			if ex, ok := repo.BuiltInExecutor(legacy); ok && a.user.HasExecutorCredential(ex.Kind) && a.configured(ex.Kind) {
+				return a.defaultsFor(ex, "", "")
+			}
+		}
+	}
 	preferred := a.user.AssistantDefaults
 	if ex, ok := repo.BuiltInExecutorForKind(preferred.Executor); ok && a.user.HasExecutorCredential(ex.Kind) && a.configured(ex.Kind) {
 		return a.defaultsFor(ex, preferred.Model, preferred.Effort)

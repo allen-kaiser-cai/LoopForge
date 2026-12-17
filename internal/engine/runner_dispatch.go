@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,7 +211,7 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 	if err := e.requireRunnerRepositoryCapabilities(runnerID, run.RepositoryContexts()); err != nil {
 		return "", err
 	}
-	if err := e.requireRunnerProvider(runnerID, ex.Kind); err != nil {
+	if err := e.requireRunnerProviderForRun(run, runnerID, ex.Kind); err != nil {
 		return "", err
 	}
 	runner, _ := e.repo.Runner(runnerID)
@@ -478,7 +479,7 @@ func (e *Engine) dispatchRunnerScript(ctx context.Context, runnerID string, run 
 	if err := e.requireRunnerRepositoryCapabilities(runnerID, run.RepositoryContexts()); err != nil {
 		return "", err
 	}
-	if err := e.requireRunnerProvider(runnerID, "terminal"); err != nil {
+	if err := e.requireRunnerProviderForRun(run, runnerID, "terminal"); err != nil {
 		return "", err
 	}
 	command := script
@@ -975,6 +976,21 @@ func bridgeRunnerEventsToSink(task domain.RunnerTask, events []domain.RunnerTask
 		})
 	}
 	return after
+}
+
+// requireRunnerProviderForRun 对个人执行目标允许执行机离线排队（Runner 上线后自动领取），
+// 云池流程仍要求在线；这与 0.4.3 个人机的离线容忍行为保持一致。
+func (e *Engine) requireRunnerProviderForRun(run domain.Run, runnerID, provider string) error {
+	if strings.EqualFold(strings.TrimSpace(run.WorkflowSnapshot.ExecutionTarget), "personal") {
+		if runner, ok := e.repo.Runner(strings.TrimSpace(runnerID)); ok && runner.Status != domain.RunnerStatusOnline {
+			if !runner.SupportsProvider(provider) {
+				return fmt.Errorf("执行器 %s（%s）未启用 %s CLI：请在执行器页面开启或改用云端 API Key 模式", runnerID, runner.Name, provider)
+			}
+			log.Printf("executor %s 离线，个人目标（%s）排队等待 Runner 上线", runnerID, provider)
+			return nil
+		}
+	}
+	return e.requireRunnerProvider(runnerID, provider)
 }
 
 // requireRunnerProvider validates that the bound runner is online and has the

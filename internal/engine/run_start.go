@@ -180,6 +180,18 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 		}
 	}
 	autoAssign := e.selectSOPExecutionTarget(&executionContext, !workspace)
+	if !workspace && executionContext.ParentRunID == "" && !executionContext.ExecutionPinned &&
+		(strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "personal") || strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "cloud")) {
+		// 流程级 executionTarget（personal/cloud）是旧配置的权威口径，覆盖新的默认执行机解析。
+		executionContext.ExecutionRunnerID = ""
+		executionContext.ExecutionPool = ""
+		executionContext.ExecutionMode = ""
+		executionContext.RunnerWorkspaceLayout = ""
+		if err := e.applyWorkflowExecutionTarget(wf, &executionContext); err != nil {
+			return domain.Run{}, err
+		}
+		autoAssign = false
+	}
 	if len(wf.ProjectCredentialIDs) > 0 {
 		if _, err := e.ResolveRunProjectCredentialEnv(context.Background(), domain.Run{WorkflowSnapshot: wf, ExecutionContext: executionContext}); err != nil {
 			return domain.Run{}, err

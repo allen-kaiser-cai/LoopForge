@@ -147,10 +147,21 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 	var boundRepositories []domain.Repository
 	for _, id := range repositoryIDs {
 		repository, found := d.repo.Repository(id)
-		if !found || repository.ProjectID != issue.ProjectID {
+		if !found || (repository.ProjectID != "" && repository.ProjectID != issue.ProjectID) {
 			return issueDispatchPlan{}, HTTPError{http.StatusBadRequest, "bound repository is invalid"}
 		}
 		boundRepositories = append(boundRepositories, repository)
+	}
+	lineBase := ""
+	if def, hit := project.BranchLines[strings.TrimSpace(issue.BranchLine)]; hit {
+		if def.Disabled {
+			note := strings.TrimSpace(def.Note)
+			if note == "" {
+				note = "该环境线不由本平台处理"
+			}
+			return issueDispatchPlan{}, HTTPError{http.StatusBadRequest, "环境线 " + strings.TrimSpace(issue.BranchLine) + " 已停用：" + note}
+		}
+		lineBase = strings.TrimSpace(def.BaseBranch)
 	}
 	branchSelection := issue
 	if len(boundRepositories) > 0 && legacyIssueDefaultBranch(branchSelection.BaseBranch, boundRepositories[0]) {
@@ -162,6 +173,9 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 	var repositories []domain.RepositoryContext
 	for _, repo := range boundRepositories {
 		rc := repositoryRunContext(repo)
+		if lineBase != "" {
+			rc.BaseBranch = lineBase
+		}
 		if selectedWorkBranch := branchSelection.WorkBranchForRepository(repo.ID); selectedWorkBranch != "" {
 			rc.WorkBranch = selectedWorkBranch
 			rc.RequireExistingWorkBranch = true

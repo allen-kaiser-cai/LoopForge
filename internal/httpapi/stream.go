@@ -168,7 +168,7 @@ func (h *streamHandlers) chatClarify(c *gin.Context) {
 		var repositories []domain.Repository
 		for _, id := range ids {
 			repository, ok := h.repo.Repository(id)
-			if !ok || repository.ProjectID != issue.ProjectID {
+			if !ok || (repository.ProjectID != "" && repository.ProjectID != issue.ProjectID) {
 				c.JSON(400, map[string]string{"error": "repository must belong to issue project"})
 				return
 			}
