@@ -152,16 +152,21 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 		}
 		boundRepositories = append(boundRepositories, repository)
 	}
+	lineName := strings.TrimSpace(issue.BranchLine)
 	lineBase := ""
-	if def, hit := project.BranchLines[strings.TrimSpace(issue.BranchLine)]; hit {
+	if def, hit := project.BranchLines[lineName]; hit {
 		if def.Disabled {
 			note := strings.TrimSpace(def.Note)
 			if note == "" {
 				note = "该环境线不由本平台处理"
 			}
-			return issueDispatchPlan{}, HTTPError{http.StatusBadRequest, "环境线 " + strings.TrimSpace(issue.BranchLine) + " 已停用：" + note}
+			return issueDispatchPlan{}, HTTPError{http.StatusBadRequest, "环境线 " + lineName + " 已停用：" + note}
 		}
-		lineBase = strings.TrimSpace(def.BaseBranch)
+		// standard 线沿用各仓库自己的默认分支（有的仓库默认 main，不强行改 master）；
+		// 客户环境线才覆盖基线。
+		if !strings.EqualFold(lineName, "standard") {
+			lineBase = strings.TrimSpace(def.BaseBranch)
+		}
 	}
 	branchSelection := issue
 	if len(boundRepositories) > 0 && legacyIssueDefaultBranch(branchSelection.BaseBranch, boundRepositories[0]) {
