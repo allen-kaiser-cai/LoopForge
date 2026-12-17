@@ -880,8 +880,11 @@ func (r *CatalogRepo) Repository(id string) (domain.Repository, bool) {
 }
 
 func (r *CatalogRepo) PutRepository(v domain.Repository) error {
-	if _, ok := r.projects.Project(v.ProjectID); !ok {
-		return fmt.Errorf("project not found")
+	// projectId 为空 = 共享仓库，不归属单个业务项目。
+	if v.ProjectID != "" {
+		if _, ok := r.projects.Project(v.ProjectID); !ok {
+			return fmt.Errorf("project not found")
+		}
 	}
 	now := time.Now().UTC()
 	if old, ok := r.Repository(v.ID); ok {
