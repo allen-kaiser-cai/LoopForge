@@ -299,8 +299,8 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 			v.Name = v.GongfengProjectID[strings.LastIndex(v.GongfengProjectID, "/")+1:]
 		}
 	}
-	if v.ProjectID == "" || v.Name == "" || v.GongfengProjectID == "" {
-		c.JSON(400, map[string]string{"error": "请提供 projectId 和 GitHub 仓库地址 repoUrl，名称和仓库标识会自动识别"})
+	if v.Name == "" || v.GongfengProjectID == "" {
+		c.JSON(400, map[string]string{"error": "请提供仓库名称和仓库地址 repoUrl；项目级仓库还需要 projectId"})
 		return
 	}
 	if strings.HasPrefix(v.GongfengProjectID, "github:") {
@@ -337,9 +337,12 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 }
 
 func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
-	if _, ok := h.repo.Project(v.ProjectID); !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project not found"})
-		return
+	// projectId 为空表示共享仓库，不属于某一个业务项目（目录级公共仓库）。
+	if v.ProjectID != "" {
+		if _, ok := h.repo.Project(v.ProjectID); !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "project not found"})
+			return
+		}
 	}
 	if err := h.repo.PutRepository(v); err != nil {
 		respond(c, err)
@@ -355,7 +358,7 @@ func (h *catalogHandlers) repository(c *gin.Context) {
 		c.JSON(http.StatusNotFound, map[string]string{"error": "repository not found"})
 		return
 	}
-	if !h.requireProjectReader(c, repository.ProjectID) {
+	if repository.ProjectID != "" && !h.requireProjectReader(c, repository.ProjectID) {
 		return
 	}
 	c.JSON(http.StatusOK, domain.PublicRepository(repository))
