@@ -161,12 +161,12 @@ type ApprovalActor struct {
 }
 
 // ensureApprovalAllowed 校验当前审批人是否有权处理该节点。
-func ensureApprovalAllowed(r domain.Run, nodeID string, actor ApprovalActor) error {
+func (e *Engine) ensureApprovalAllowed(r domain.Run, nodeID string, actor ApprovalActor) error {
 	var approvers []string
 	var label string
 	for _, n := range r.WorkflowSnapshot.Nodes {
 		if n.ID == nodeID {
-			approvers = n.Approvers
+			approvers = e.resolvedApprovers(r, n)
 			label = n.ApproverLabel
 			break
 		}
@@ -220,7 +220,7 @@ func (e *Engine) Approve(runID, nodeID, humanContext string, actor ApprovalActor
 	if n == nil || n.Status != "waiting_approval" || (!r.AcceptsApproval() && !stalePauseAtGate(r, n)) {
 		return fmt.Errorf("node is not waiting for approval")
 	}
-	if err := ensureApprovalAllowed(r, nodeID, actor); err != nil {
+	if err := e.ensureApprovalAllowed(r, nodeID, actor); err != nil {
 		return err
 	}
 	if n.RecoveryKind() != "" || n.AwaitingRetryDecision() {
@@ -402,7 +402,7 @@ func (e *Engine) Reject(runID string, req domain.RejectRequest, actor ApprovalAc
 	if err := checkNodeExpectation(r, expected); err != nil {
 		return err
 	}
-	if err := ensureApprovalAllowed(r, req.NodeID, actor); err != nil {
+	if err := e.ensureApprovalAllowed(r, req.NodeID, actor); err != nil {
 		return err
 	}
 	if err := forbidClosedGongfengIssue(e.repo, r); err != nil {

@@ -785,7 +785,7 @@ func (h *runsHandlers) enrichWaitingApprovers(runs []domain.Run) []domain.Run {
 			runs[i].WaitingNodeID = node.ID
 			runs[i].WaitingNodeName = node.Name
 			runs[i].WaitingApproverLabel = node.ApproverLabel
-			for _, login := range node.Approvers {
+			for _, login := range h.resolvedApprovers(view, node) {
 				if user, found := h.repo.UserByLoginName(strings.TrimSpace(login)); found {
 					runs[i].WaitingApproverIDs = append(runs[i].WaitingApproverIDs, user.ID)
 				}

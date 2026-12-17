@@ -420,6 +420,9 @@ func mergeIssueEdit(v, existing domain.Issue) domain.Issue {
 	if v.Source == "" {
 		v.Source = existing.Source
 	}
+	if v.ReporterUserID == 0 {
+		v.ReporterUserID = existing.ReporterUserID
+	}
 	if v.ExternalRef == nil {
 		v.ExternalRef = existing.ExternalRef
 	}

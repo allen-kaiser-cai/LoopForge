@@ -58,6 +58,8 @@ type Issue struct {
 	Kind              string                  `json:"kind,omitempty"` // requirement, issue
 	Clarification     ClarificationAssessment `json:"clarification"`
 	Source            string                  `json:"source,omitempty"` // local, gongfeng, tapd
+	// ReporterUserID 是缺陷提交人（禅道 openedBy 对应的平台用户），用于动态审批人 "$submitter"。
+	ReporterUserID int64 `json:"reporterUserId,omitempty"`
 	// 缺陷修复分诊：FixMode 空=待分诊；L1=快修；L2=标准。
 	FixMode        string    `json:"fixMode,omitempty"`
 	TriageDeadline time.Time `json:"triageDeadline,omitempty"`
