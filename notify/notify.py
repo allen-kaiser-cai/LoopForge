@@ -174,9 +174,16 @@ def stalled_queued_tasks():
 
 
 def user_login(user_id):
-    if not str(user_id).strip():
+    raw = "" if user_id is None else str(user_id).strip()
+    if not raw or raw.lower() in ("null", "none"):
         return ""
-    rows = mysql_rows("select login_name from loopforge.users where id = %s" % int(user_id))
+    try:
+        uid = int(raw)
+    except Exception:
+        return ""
+    if uid <= 0:
+        return ""
+    rows = mysql_rows("select login_name from loopforge.users where id = %d" % uid)
     return rows[0][0] if rows and rows[0] else ""
 
 
