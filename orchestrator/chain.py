@@ -247,6 +247,9 @@ def apply_candidate_repos(issue_id, issue):
     """按 bug 内容选择候选仓库，避免所有 bug 都挂同一个默认仓库。"""
     try:
         import lf_orchestrator as orch
+        # 手工（或已修复）绑定的仓库优先，不用关键词候选覆盖；候选只用于空绑定的新单。
+        if issue.get("repositoryIds") or issue.get("repositoryId"):
+            return
         text = " ".join([str(issue.get("title") or ""), str(issue.get("description") or "")])
         if (issue.get("projectId") or "") == "robot":
             names = robot_candidate_repos(text)
