@@ -1043,6 +1043,7 @@ func (s *dockerSandbox) start(ctx context.Context, mode dockerStartMode) error {
 		}
 	}
 	network := strings.TrimSpace(os.Getenv("AGENTFLOW_DOCKER_NETWORK"))
+	addHostGateway := false
 	if s.profile.NetworkDisabled {
 		network = "none"
 	} else if s.requirements.ConversationRoot != "" || s.requirements.RunnerLoginRelay {
@@ -1053,6 +1054,12 @@ func (s *dockerSandbox) start(ctx context.Context, mode dockerStartMode) error {
 		if relayNetwork != "" {
 			network = relayNetwork
 		}
+		args = append(args, "--add-host", "host.docker.internal:host-gateway")
+		addHostGateway = true
+	}
+	// SOP run git-credential relay is addressed via host.docker.internal too;
+	// Docker needs an explicit host-gateway mapping on Linux (not only for conversations).
+	if !addHostGateway && network != "none" {
 		args = append(args, "--add-host", "host.docker.internal:host-gateway")
 	}
 	if network != "" {
