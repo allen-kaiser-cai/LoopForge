@@ -213,11 +213,7 @@ func (e *Engine) repairBranchExists(ctx context.Context, userID int64, rc domain
 				return false, fmt.Errorf("内部 Git 主机未授权")
 			}
 		}
-		if credential, ok := e.repo.GitHTTPCredentialForHost(ctx, userID, endpoint.Scope()); ok {
-			ctx = gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
-				endpoint.Scope(): {Username: credential.GitUsername(), Token: credential.Token},
-			})
-		}
+		ctx = e.withRepositoryHTTPCredential(ctx, userID, endpoint.Scope())
 	}
 	return gitwork.RemoteBranchExists(ctx, remote, branch)
 }

@@ -100,11 +100,7 @@ func (e *Engine) checkSOPWorkBranchCollision(ctx context.Context, userID int64, 
 				return nil
 			}
 		}
-		if credential, ok := e.repo.GitHTTPCredentialForHost(ctx, userID, endpoint.Scope()); ok {
-			ctx = gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
-				endpoint.Scope(): {Username: credential.GitUsername(), Token: credential.Token},
-			})
-		}
+		ctx = e.withRepositoryHTTPCredential(ctx, userID, endpoint.Scope())
 	}
 	err := gitwork.RequireNewWorkBranchOnRemote(ctx, remote, branch)
 	if errors.Is(err, gitwork.ErrWorkBranchExists) {

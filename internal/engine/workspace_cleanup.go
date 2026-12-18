@@ -362,11 +362,7 @@ func (e *Engine) gitContextForRepository(ctx context.Context, userID int64, repo
 				return ctx
 			}
 		}
-		if credential, ok := e.repo.GitHTTPCredentialForHost(ctx, userID, endpoint.Scope()); ok {
-			return gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
-				endpoint.Scope(): {Username: credential.GitUsername(), Token: credential.Token},
-			})
-		}
+		return e.withRepositoryHTTPCredential(ctx, userID, endpoint.Scope())
 	}
 	return ctx
 }

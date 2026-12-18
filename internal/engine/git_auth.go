@@ -29,6 +29,24 @@ func (e *Engine) withSSHKnownHosts(ctx context.Context) context.Context {
 	return gitwork.WithSSHKnownHostsLookup(ctx, e.repo.PlatformSSHKnownHosts)
 }
 
+// withRepositoryHTTPCredential selects the Git HTTP credential for a single host check.
+// Prefer the user's own credential; when absent, fall back to the platform shared token
+// (GitHTTPCredentialSecrets already supports AGENTFLOW_PLATFORM_GIT_TOKEN). This keeps
+// branch-exists checks working for private HTTP Git repos without every user storing a token.
+func (e *Engine) withRepositoryHTTPCredential(ctx context.Context, userID int64, scope string) context.Context {
+	if credential, ok := e.repo.GitHTTPCredentialForHost(ctx, userID, scope); ok {
+		return gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
+			scope: {Username: credential.GitUsername(), Token: credential.Token},
+		})
+	}
+	if secret, ok := e.repo.GitHTTPCredentialSecrets(ctx, userID)[scope]; ok && strings.TrimSpace(secret.Token) != "" {
+		return gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
+			scope: {Username: secret.GitUsername(), Token: secret.Token},
+		})
+	}
+	return ctx
+}
+
 func withRepositoryGit(ctx context.Context, repository domain.RepositoryContext) context.Context {
 	if repository.Provider == domain.RepositoryProviderSSH || gitwork.IsSSHReference(repository.CloneURL) {
 		return gitwork.WithSSHRemote(ctx, repository.CloneURL)
