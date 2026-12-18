@@ -266,7 +266,7 @@ func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 	if _, ok := credentials.GitHTTPCredentials[sharedScope]; !ok {
 		if token := e.platformGitToken(context.Background()); token != "" {
 			credentials.GitHTTPCredentials[sharedScope] = domain.GitHTTPExecutionCredential{
-				GitHTTPCredential: domain.GitHTTPCredential{Name: "平台共享令牌", Platform: domain.GitPlatformGitLab, Host: sharedHost, Username: "private"},
+				GitHTTPCredential: domain.GitHTTPCredential{Name: "平台共享令牌", Platform: domain.GitPlatformOther, Host: sharedHost, Username: "private"},
 				Token:             token,
 			}
 		}

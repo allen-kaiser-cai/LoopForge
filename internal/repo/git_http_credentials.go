@@ -226,7 +226,7 @@ func (r *UsersRepo) GitHTTPCredentialSecrets(ctx context.Context, userID int64) 
 			out[scope] = domain.GitHTTPExecutionCredential{
 				GitHTTPCredential: domain.GitHTTPCredential{
 					Name:     "平台共享令牌",
-					Platform: domain.GitPlatformGitLab,
+					Platform: domain.GitPlatformOther,
 					Host:     host,
 					Username: "private",
 					Managed:  true,
