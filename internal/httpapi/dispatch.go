@@ -72,10 +72,6 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 			runUserID = user.ID
 		}
 	}
-	// 派发可能由管理员/测试触发，但真正干活的是需求责任人；绑定级指派人（下方）仍可覆盖。
-	if issue.AssigneeUserID > 0 {
-		runUserID = issue.AssigneeUserID
-	}
 	scheduled := strings.TrimSpace(req.ScheduleJobID) != ""
 	if issue.WithoutSOP() {
 		if scheduled {
@@ -115,6 +111,11 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 		}
 		if wf.Status == "archived" {
 			return issueDispatchPlan{}, HTTPError{http.StatusConflict, "该 LOOP 已归档，请先恢复或选择其他流程"}
+		}
+		// 只有个人机（personal）流程用工作项指派人作为责任人；云池流程沿用触发人/默认责任人。
+		// 这样 0.4.3 的云池行为保持：澄清等平台 Agent 用触发人的模型凭据，不要求每个工作项指派人配 Key。
+		if strings.EqualFold(strings.TrimSpace(wf.ExecutionTarget), "personal") && issue.AssigneeUserID > 0 {
+			runUserID = issue.AssigneeUserID
 		}
 	}
 	if issue.SOPBindings != nil {
