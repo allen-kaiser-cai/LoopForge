@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadApp, settle } from '../lib/load-app.mjs';
+
+test('the English overview localizes missing TAPD and branch defaults and keeps explicit values', async (t) => {
+  const app = await loadApp({ lang: 'en' });
+  t.after(app.close);
+  const facts = () => Array.from(app.document.querySelectorAll('#issueDetailBody .detail-fact'), fact => fact.textContent);
+  app.evaluate(`{
+    const issue={...state.data.issues[0], source:'local', workflowId:'flow-1', sopMode:'sop', tapdId:'',
+      repositoryIds:['qa-repository'], repositoryBranches:{}};
+    state.issueDetailData={issue,comments:[]};
+    state.issueDetailTab='overview';state.drawerOpen=true;renderIssueDetailTab();
+  }`);
+  assert.ok(facts().some(text => text.includes('TAPD reporting link') && text.includes('Unbound (still counted)')));
+  assert.ok(facts().some(text => text.includes('Create a new branch')));
+  app.evaluate(`{
+    const issue=state.issueDetailData.issue;
+    issue.repositoryBranches={'qa-repository':'feature/退款'};
+    issue.tapdId='TAPD-123';
+    renderIssueDetailTab();
+  }`);
+  assert.ok(facts().some(text => text.includes('feature/退款')));
+  assert.ok(facts().some(text => text.includes('TAPD-123')));
+});
+
+test('discussion posts the draft through the issue API, retains it on refresh, and respects viewers', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  app.router.post('/api/issues/issue-1/comments', call => ({
+    ok: true, comment: { id: 'c1', authorType: 'member', authorId: 'Owner', body: call.body.body, createdAt: '2026-12-02T10:00:00Z' },
+  }));
+  app.evaluate(`{
+    state.drawerOpen=true;
+    state.issueDetailData={issue:state.data.issues[0],comments:[]};
+    state.issueDetailTab='activity';
+    renderIssueDetailTab();
+  }`);
+  const form = () => app.document.querySelector('[data-issue-comment]');
+  form().elements.body.value = '<b>Acceptance reviewed.</b>';
+  form().elements.body.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  app.evaluate(`renderIssueDetailTab()`);
+  assert.equal(form().elements.body.value, '<b>Acceptance reviewed.</b>');
+  form().dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+  await settle(4);
+  const comment = app.document.querySelector('.comment-row p');
+  assert.equal(comment.textContent, '<b>Acceptance reviewed.</b>');
+  assert.equal(comment.children.length, 0);
+  assert.equal(form().elements.body.value, '');
+  app.evaluate(`{
+    state.authRequired=true;state.currentUser={id:8};
+    Object.assign(state.data.projects[0],{ownerId:2,members:[{userId:8,role:'viewer'}]});
+    renderIssueDetailTab();
+  }`);
+  assert.equal(form(), null);
+  assert.equal(app.router.calls.filter(c => c.method === 'POST' && c.path.endsWith('/comments')).length, 1);
+});
+
+test('issue drawer loads every tab and preserves clarification answers', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  const issue = {
+    ...app.evaluate('structuredClone(state.data.issues[0])'),
+    source: 'tapd', externalId: 'TAPD-42',
+    externalRef: { externalUrl: 'https://tapd.example/42' },
+    clarification: {
+      status: 'questions', summary: 'Needs browser details',
+      dimensions: { goal: 80, scope: 60, acceptance: 40 },
+      questions: [
+        { question: 'Target browser?', options: ['Chrome', 'Firefox'], multiSelect: false },
+        { question: 'Required checks?', options: ['Unit', 'E2E'], multiSelect: true },
+      ],
+      history: [{ role: 'assistant', content: 'Please clarify.' }],
+    },
+    tasks: [{ id: 'task-1', runId: 'run-1', workflowId: 'flow-1', status: 'waiting' }],
+    operations: [{ action: 'updated', userName: 'Tester', createdAt: '2026-10-21T10:00:00Z' }],
+  };
+  const run = {
+    ...app.evaluate('structuredClone(state.data.runs[0])'), status: 'waiting',
+    workflowSnapshot: app.evaluate('structuredClone(state.data.workflows[0])'),
+    nodes: { 'node-1': { status: 'succeeded', output: 'Implemented' }, 'node-2': { status: 'waiting_approval' } },
+    artifacts: [{ id: 'artifact-1', name: 'Report', path: 'report.md' }],
+  };
+  app.router.get('/api/issues/issue-1', {
+    issue, comments: [{ id: 'comment-1', authorName: 'Tester', content: 'Context', createdAt: '2026-10-21T10:00:00Z' }],
+  });
+  app.router.get('/api/issues/issue-1/requirement', {
+    title: issue.title, description: issue.description, acceptanceCriteria: ['Charts render'],
+  });
+  app.router.get('/api/runs/run-1', run);
+  app.router.get(/^\/api\/assistant\/sessions\?/, [{
+    id: 'session-issue', projectId: 'project-1', runId: 'run-1', title: 'Issue discussion',
+    messages: [], updatedAt: '2026-10-21T10:00:00Z',
+  }]);
+  await app.evaluate(`openIssueDetail('issue-1','clarify')`);
+  await settle(5);
+  const body = app.document.querySelector('#issueDetailBody');
+  const first = body.querySelector('.issue-clarify-option');
+  first?.click();
+  const other = body.querySelector('.issue-clarify-other');
+  if (other) other.value = 'Safari';
+  app.evaluate(`window.__drawerDraft=captureIssueClarifyDraft(document.querySelector('#issueDetailBody'))`);
+  for (const tab of ['overview', 'clarify', 'sop', 'artifacts', 'delivery', 'acceptance', 'activity', 'operations', 'conversations']) {
+    app.evaluate(`state.issueDetailTab=${JSON.stringify(tab)};renderIssueDetailTab()`);
+    await settle(3);
+  }
+  app.evaluate(`state.issueDetailTab='clarify';renderIssueDetailTab();restoreIssueClarifyDraft(document.querySelector('#issueDetailBody'),window.__drawerDraft)`);
+  assert.match(app.document.querySelector('#issueDetailDrawer').textContent, /58\/100|Improve dashboard/);
+});
+
+test('issue clarification helpers handle thinking, protocol recovery, and action controls', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  app.evaluate(`
+    const issue={...state.data.issues[0],clarification:{status:'analyzing',questions:[],history:[]}};
+    state.issueDetailData={issue,comments:[],run:null,task:null,requirement:null};
+    state.issueDetailTab='clarify';state.drawerOpen=true;renderIssueDetailTab();
+  `);
+  app.evaluate(`
+    issueClarifyThinking({kind:'thinking',text:'Inspecting requirement'},'issue-1');
+    issueClarifyThinking({kind:'tool',tool:'search',text:'Searching'},'issue-1');
+    issueClarifyThinking({kind:'answer',text:'Draft answer'},'issue-1');
+    setIssueClarifyLastError('issue-1','Temporary failure');
+  `);
+  const recovered = app.evaluate(`
+    [
+      recoverClarifyView('prefix {"summary":"Clear","questions":[],"score":88} suffix'),
+      clarifyExtractProtocol('text {"result":{"summary":"Done"}}'),
+      clarifyVisibleSummary('Visible summary'),
+      clarifyThoughtShouldHide('submit_clarification_result payload')
+    ]
+  `);
+  assert.ok(recovered.length === 4);
+  app.evaluate(`finishIssueClarifyJob('issue-1',true);closeIssueDrawer()`);
+});
+
+for (const [pane, verify] of [
+  ['sop', body => {
+    const row = body.querySelector('.node-progress-row:has(.status.skipped)');
+    assert.equal(row.querySelector('.status').textContent, '已跳过');
+    assert.equal(row.querySelector('.node-progress-track i').style.width, '100%');
+  }],
+  ['acceptance', body => assert.equal(body.querySelector('.status.skipped').textContent, '已跳过')],
+  ['activity', body => assert.equal(body.querySelector('.activity-row b').textContent, '节点已跳过')],
+]) {
+  test(`issue drawer ${pane} treats a skipped stage as terminal`, async (t) => {
+    const app = await loadApp();
+    t.after(app.close);
+    app.evaluate(`{
+      const issue={...state.data.issues[0],workflowId:'flow-1'};
+      const run={...state.data.runs[0],status:'succeeded',workflowSnapshot:state.data.workflows[0],
+        nodes:{'node-1':{status:'skipped'}},events:[{type:'node.skipped',timestamp:'2026-10-21T10:00:00Z',message:'未选择此分支'}]};
+      const requirement={lanes:[{workflowId:'flow-1',latestRunId:run.id,started:true,stages:[{nodeId:'node-1',status:'skipped'}]}]};
+      state.issueDetailData={issue,run,requirement};state.issueDetailTab=${JSON.stringify(pane)};
+      state.drawerOpen=true;renderIssueDetailTab();
+    }`);
+    verify(app.document.querySelector('#issueDetailBody'));
+  });
+}
+
+test('issue activity falls back to the frozen skip when run events are omitted', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  const labels = app.evaluate(`(() => {
+    const issue=state.data.issues[0];
+    const run={workflowSnapshot:state.data.workflows[0],nodes:{'node-1':{status:'skipped',
+      finishedAt:'2026-10-21T10:00:00Z',skipReason:'未选择此分支'}}};
+    const fallback=activityPane(issue,{run});
+    run.events=[{type:'node.skipped',nodeId:'node-1',timestamp:'2026-10-21T10:00:00Z',message:'已有跳过事件'}];
+    return [fallback,activityPane(issue,{run})];
+  })()`);
+  assert.match(labels[0], /节点已跳过/);
+  assert.match(labels[0], /Implement · 未选择此分支/);
+  assert.equal(labels[1].match(/节点已跳过/g)?.length, 1);
+  assert.match(labels[1], /已有跳过事件/);
+});
+test('the activity tab selected while a requirement loads stays open', async t => {
+  const app = await loadApp();
+  t.after(app.close);
+  const issue = { id: 'shift-handoff', projectId: 'project-1', title: 'Shift handoff', status: 'backlog' };
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  app.router.get('/api/issues/' + issue.id, () => response);
+  const opening = app.evaluate("openIssueDetail('shift-handoff')");
+  app.document.querySelector('[data-dtab="activity"]').click();
+  finish({ issue, comments: [{ id: 'receipt', authorId: 'Owner', body: 'Read at shift change', createdAt: '2026-12-02T00:00:00Z' }] });
+  await opening;
+  assert.equal(app.evaluate('state.issueDetailTab'), 'activity');
+  assert.match(app.document.querySelector('#issueDetailBody').textContent, /Read at shift change/);
+});

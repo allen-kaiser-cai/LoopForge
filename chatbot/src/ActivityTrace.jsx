@@ -1,0 +1,586 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import HarnessIcon from "./HarnessIcon";
+import {
+  activityFace,
+  activityGroupKind,
+  activityGroupSummary,
+  traceBlocks,
+  activityTarget,
+  processBlocks,
+} from "./activity";
+import { elapsedSeconds, formatElapsed } from "./api";
+import { RichContent } from "./RichContent";
+import { CredentialAction } from "./ui";
+import { localizedSummary } from "./NativeApprovalPanel";
+import { isEnglishUI, uiText } from "./display-copy.js";
+
+const Brain = (props) => <HarnessIcon name="brain" {...props} />;
+const Terminal = (props) => <HarnessIcon name="terminal" {...props} />;
+const BookOpen = (props) => <HarnessIcon name="doc" {...props} />;
+const Wrench = (props) => <HarnessIcon name="integration" {...props} />;
+const Globe = (props) => <HarnessIcon name="globe" {...props} />;
+const Search = (props) => <HarnessIcon name="search" {...props} />;
+const Pencil = (props) => <HarnessIcon name="edit" {...props} />;
+const Image = (props) => <HarnessIcon name="image" {...props} />;
+const GitBranch = (props) => <HarnessIcon name="workflow" {...props} />;
+const LoaderCircle = (props) => (
+  <HarnessIcon name="spinner" motion="busy" {...props} />
+);
+const ChevronRight = (props) => <HarnessIcon name="chevron-right" {...props} />;
+const AlertCircle = (props) => <HarnessIcon name="alert" {...props} />;
+const Info = (props) => <HarnessIcon name="info" {...props} />;
+const UserRound = (props) => <HarnessIcon name="user" {...props} />;
+const CircleCheck = (props) => <HarnessIcon name="check" {...props} />;
+const ListTodo = (props) => <HarnessIcon name="stage-log" {...props} />;
+const icons = {
+  thinking: Brain,
+  command: Terminal,
+  read: BookOpen,
+  search: Search,
+  edit: Pencil,
+  image: Image,
+  web: Globe,
+  workflow: GitBranch,
+  tool: Wrench,
+  status: Info,
+  role: UserRound,
+  verify: CircleCheck,
+  plan: ListTodo,
+};
+// A tool name reaches the trace from the CLI and the approval from the server;
+// prefixes and case can differ, so both sides are reduced to the bare name.
+export function approvalToolKey(name) {
+  return String(name || "")
+    .toLowerCase()
+    .trim()
+    .replace(/^mcp__/, "")
+    .replace(/^agentflow_session__/, "")
+    .replace(/^agentflow__/, "")
+    .replace(/^.*__/, "");
+}
+// Attach each pending external write to the newest unfinished row that ran the
+// same tool. Anything the CLI named differently still gets a row of its own,
+// so a waiting write is never only visible in the card.
+export function matchApprovalSteps(steps = [], approvals = []) {
+  const badges = new Map();
+  const unmatched = [];
+  const candidates = steps.filter((step) => !step.finishedAt && step.tool);
+  for (const item of approvals) {
+    const key = approvalToolKey(item.tool);
+    let hit = null;
+    for (const step of candidates) {
+      if (approvalToolKey(step.tool) === key) hit = step;
+    }
+    if (!hit) {
+      unmatched.push(item);
+      continue;
+    }
+    badges.set(hit.id, [...(badges.get(hit.id) || []), item]);
+  }
+  return { badges, unmatched };
+}
+function Step({ step, live, interrupted, waitingItems = [] }) {
+  const [expanded, setExpanded] = useState(false);
+  const face = activityFace(step);
+  const target = activityTarget(step);
+  const Icon = icons[face.kind];
+  const pending = live && !step.finishedAt;
+  const duration = elapsedSeconds(step.startedAt, step.finishedAt);
+  const stopped = interrupted && !step.finishedAt;
+  const waiting = pending && !stopped && !step.failed && waitingItems.length > 0;
+  const approvalLabel = uiText("待审批", "Awaiting approval");
+  const badge = waitingItems.length > 1
+    ? uiText(`待审批 ${waitingItems.length} 项`, `${waitingItems.length} awaiting approval`)
+    : approvalLabel;
+  // Like Codex, a command that took a while says so in its row.
+  const label = step.failed
+    ? uiText("执行失败", "Action failed")
+    : stopped
+      ? uiText("已中断", "Interrupted")
+      : waiting
+        ? approvalLabel
+        : pending
+          ? face.busy
+          : face.kind === "command" && duration >= 1
+            ? uiText(`已在${formatElapsed(duration)}内运行`, `Ran in ${formatElapsed(duration)}`)
+            : face.done;
+  return (
+    <div
+      className={`execution-step ${pending ? "is-running" : ""} ${step.failed ? "is-failed" : ""}`}
+      data-kind={face.kind}
+      data-status={
+        step.failed
+          ? "failed"
+          : stopped
+            ? "interrupted"
+            : waiting
+              ? "waiting_approval"
+              : pending
+                ? "running"
+                : "done"
+      }
+    >
+      <Icon
+        size={15}
+        strokeWidth={1.7}
+        aria-hidden="true"
+        motion={pending && !stopped && !step.failed && !waiting ? "busy" : "idle"}
+      />
+      <div className="execution-step-content">
+        <details
+          className={`execution-item ${face.kind === "command" ? "execution-command" : ""}`}
+          onToggle={(e) => setExpanded(e.currentTarget.open)}
+        >
+          <summary className="execution-step-title">
+            <span>{label}</span>
+            {target ? (
+              <span
+                className={`execution-step-target ${["read", "edit"].includes(face.kind) ? "is-file" : ""}`}
+                data-i18n-skip=""
+                title={step.detail || target}
+                aria-live={pending && step.tool === "workspace_docker_build" ? "polite" : undefined}
+              >
+                {target}
+              </span>
+            ) : null}
+            {waiting ? (
+              <span
+                className="execution-step-badge"
+                data-approval="waiting"
+                data-i18n-skip-attrs="title"
+                title={waitingItems.map((item) => localizedSummary(item.summary)).filter(Boolean).join(uiText("、", ", "))}
+              >
+                {badge}
+              </span>
+            ) : null}
+            {step.failed ? <AlertCircle size={13} aria-label={uiText("失败", "Failed")} /> : null}
+            <ChevronRight className="execution-item-chevron" size={13} />
+          </summary>
+          {expanded ? (
+            <div className="execution-item-expanded">
+              {duration !== null ? (
+                <small className="execution-duration">
+                  {uiText(`耗时 ${formatElapsed(duration)}`, `Duration: ${formatElapsed(duration)}`)}
+                </small>
+              ) : null}
+              {step.kind === "thinking" && step.text ? (
+                <div className="execution-thought">
+                  <RichContent message={step.text} />
+                </div>
+              ) : step.children?.length ? (
+                <SubagentProcess step={step} live={pending} interrupted={interrupted} />
+              ) : (
+                <div className="execution-item-body">
+                  {step.tool ? (
+                    <div className="execution-tool-name" data-i18n-skip="">{step.tool}</div>
+                  ) : null}
+                  <pre className="execution-detail" data-i18n-skip={step.detail || step.text ? "" : undefined}>
+                    {step.detail || step.text || uiText("未返回更多详情", "No additional details")}
+                  </pre>
+                  {step.output ? (
+                    <pre className="execution-detail execution-output" data-i18n-skip="">
+                      {step.output}
+                    </pre>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </details>
+        {step.failed ? (
+          <CredentialAction
+            text={[step.detail, step.output, step.text].join("\n")}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+// A dispatched subagent's own thoughts, tool calls and report, listed under
+// its dispatch like a nested trace.
+export function SubagentProcess({ step, live = false, interrupted = false }) {
+  const blocks = processBlocks(step.children || [], { live });
+  if (!blocks.length)
+    return <p className="execution-empty">{uiText("子 Agent 还没有产生过程。", "The subagent has no activity yet.")}</p>;
+  return (
+    <div className="execution-subagent">
+      <Narration blocks={blocks} live={live} interrupted={interrupted} expandAll={!live} />
+    </div>
+  );
+}
+function StepList({ steps, live, interrupted, badges }) {
+  return (
+    <div className="execution-list">
+      {steps.map((step) => (
+        <Step
+          key={step.id}
+          step={step}
+          live={live}
+          interrupted={interrupted}
+          waitingItems={badges?.get(step.id)}
+        />
+      ))}
+    </div>
+  );
+}
+// Like Codex, a round's steps sit in a box of fixed height that scrolls; the
+// edge with hidden steps fades. A running round follows its newest step until
+// the reader scrolls up, and follows again once they scroll back down.
+function ScrollList({ steps, live, interrupted, follow = false, badges }) {
+  const ref = useRef(null);
+  const atEnd = useRef(true);
+  const [fade, setFade] = useState({ top: false, bottom: false });
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    const top = el.scrollTop > 1;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    atEnd.current = !bottom;
+    setFade((prev) =>
+      prev.top === top && prev.bottom === bottom ? prev : { top, bottom },
+    );
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && follow && atEnd.current) el.scrollTop = el.scrollHeight;
+    measure();
+  });
+  // Opening a step's details changes the height without a render here.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure());
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={`execution-scroll ${fade.top ? "fade-top" : ""} ${fade.bottom ? "fade-bottom" : ""}`}
+      data-follow={follow ? "true" : undefined}
+      onScroll={measure}
+    >
+      <StepList steps={steps} live={live} interrupted={interrupted} badges={badges} />
+    </div>
+  );
+}
+// One round of tool calls between two paragraphs. The active round lists each
+// step as it runs; once the model moves on it folds into one summary line.
+// Opening a finished reply's process shows every round in full. Failed steps
+// stay visible under the fold.
+function ActivityGroup({ block, live, interrupted, expandAll, badges }) {
+  const active = live && !!block.active;
+  // A round that is waiting for a person is not working: its header stops too.
+  const waiting = block.steps?.some((step) => badges?.get(step.id)?.length);
+  const [open, setOpen] = useState(active || expandAll);
+  useEffect(() => {
+    setOpen(active || expandAll);
+  }, [active, expandAll]);
+  const { steps } = block;
+  // A lone tool call is shown as itself; a lone thought still folds so raw
+  // reasoning never takes a line of its own.
+  if (steps.length === 1 && steps[0].kind !== "thinking")
+    return <StepList steps={steps} live={live} interrupted={interrupted} badges={badges} />;
+  // The running round has no title, like Codex: its steps are listed under
+  // the note and scroll to the newest one.
+  if (active && steps.some((step) => step.kind !== "thinking"))
+    return (
+      <div className="execution-group is-running" data-status="running">
+        <ScrollList steps={steps} live={live} interrupted={interrupted} follow badges={badges} />
+      </div>
+    );
+  const Icon = icons[activityGroupKind(steps)] || Wrench;
+  const failed = steps.filter((step) => step.failed);
+  return (
+    <div
+      className={`execution-group ${active ? "is-running" : ""}`}
+      data-status={active ? "running" : "done"}
+    >
+      <details
+        className="execution-group-fold"
+        open={open}
+        onToggle={(e) => {
+          if (e.target === e.currentTarget) setOpen(e.currentTarget.open);
+        }}
+      >
+        <summary className="execution-group-title">
+          <Icon
+            size={15}
+            strokeWidth={1.7}
+            aria-hidden="true"
+            motion={active && !waiting ? "busy" : "idle"}
+          />
+          <span className="execution-group-label">
+            {activityGroupSummary(steps, { active })}
+          </span>
+          {failed.length ? (
+            <span className="execution-group-failed-count">
+              {uiText(`${failed.length} 步失败`, `${failed.length} ${failed.length === 1 ? "step" : "steps"} failed`)}
+            </span>
+          ) : null}
+          <ChevronRight className="execution-group-chevron" size={13} />
+        </summary>
+        {open ? (
+          <div className="execution-group-body">
+            <ScrollList steps={steps} live={live} interrupted={interrupted} badges={badges} />
+          </div>
+        ) : null}
+      </details>
+      {!open && failed.length ? (
+        <div className="execution-group-body is-failures">
+          <StepList steps={failed} live={live} interrupted={interrupted} badges={badges} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+function Narration({
+  blocks,
+  live,
+  interrupted,
+  expandAll = false,
+  badges,
+  citationProps = null,
+}) {
+  return blocks.map((block) =>
+    block.type === "text" ? (
+      <div key={block.id} className="reply-trace-text">
+        <RichContent message={block.text} {...citationProps} />
+      </div>
+    ) : (
+      <ActivityGroup
+        key={block.id}
+        block={block}
+        live={live}
+        interrupted={interrupted}
+        expandAll={expandAll}
+        badges={badges}
+      />
+    ),
+  );
+}
+// The history response already contains the visible answer. Fetch the trace
+// when the reader opens it, or follows a dispatch into a subagent's process.
+export function DeferredActivity({ sessionId, index, activityRef, loadActivity }) {
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError("");
+    loadActivity(sessionId, index, activityRef).catch((e) => {
+      if (current) setError(e.message || uiText("执行过程加载失败", "Could not load the activity trace."));
+    });
+    return () => { current = false; };
+  }, [sessionId, index, activityRef, loadActivity, attempt]);
+  return error ? (
+    <p role="alert" className="execution-empty">
+      {error} <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重试", "Retry")}</button>
+    </p>
+  ) : <p role="status" className="execution-empty">{uiText("正在读取执行过程…", "Loading activity…")}</p>;
+}
+
+export function ReplyTimeline({
+  deferredActivity = null,
+  steps = [],
+  startedAt,
+  finishedAt,
+  live = false,
+  interrupted = false,
+  outcome = "",
+  knowledgeReads = null,
+  knowledgeSummary = null,
+  citationsEnabled = false,
+  streaming = false,
+  onCitationClick = null,
+  approvals = [],
+}) {
+  return (
+    <div className="reply-heading">
+      <ActivityTrace
+        steps={steps}
+        startedAt={startedAt}
+        finishedAt={finishedAt}
+        live={live}
+        interrupted={interrupted}
+        outcome={outcome}
+        approvals={approvals}
+        deferredActivity={deferredActivity}
+        narration={traceBlocks(steps, { live })}
+        citationProps={{
+          knowledgeReads,
+          knowledgeSummary,
+          citationsEnabled,
+          streaming,
+          onCitationClick,
+        }}
+      />
+    </div>
+  );
+}
+// Like Codex: the elapsed time heads the reply with a faint full-width line
+// under it. While a reply runs, the model's progress notes and each round of
+// tool calls are listed below that line as they happen. A finished reply folds
+// the whole process into its elapsed-time line; opening it shows every note,
+// thought and step between the line and the answer.
+export default function ActivityTrace({
+  deferredActivity = null,
+  steps = [],
+  startedAt,
+  finishedAt,
+  live = false,
+  interrupted = false,
+  outcome = "",
+  approvals = [],
+  narration = null,
+  citationProps = null,
+}) {
+  const english = isEnglishUI();
+  const [expanded, setExpanded] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  // Fold the trace once its turn finishes (a LOOP node keeps this instance).
+  useEffect(() => {
+    if (!live) setExpanded(false);
+  }, [live]);
+  useEffect(() => {
+    if (!live) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [live, startedAt]);
+  const seconds = elapsedSeconds(
+    startedAt,
+    live ? new Date(now).toISOString() : finishedAt,
+  );
+  const elapsed = seconds !== null ? ` ${formatElapsed(seconds)}` : "";
+  const blocks = narration || traceBlocks(steps, { live });
+  const processLabel = uiText("执行过程", "Activity");
+  const divider = (
+    <span className="reply-divider" role="separator" aria-label={uiText("回复正文分隔线", "Reply divider")} />
+  );
+  if (live) {
+    const status = steps.findLast((step) => step.kind === "status");
+    // A pending external write pauses the turn: the header says who is being
+    // waited on instead of claiming the model is still working.
+    const waiting = approvals.length;
+    const { badges, unmatched } = matchApprovalSteps(steps, approvals);
+    const waitingTitle = english
+      ? waiting
+        ? `Awaiting approval${waiting > 1 ? ` · ${waiting} actions` : ""}${elapsed ? ` · Elapsed${elapsed}` : ""}`
+        : `Processing${elapsed}`
+      : waiting
+      ? `待审批${waiting > 1 ? ` · ${waiting} 项` : ""}${elapsed ? ` · 已用${elapsed}` : ""}`
+      : `正在处理${elapsed}`;
+    const approvalSummary = (item) => localizedSummary(item.summary) || uiText("外部写入", "External write");
+    const waitingLine = waiting
+      ? uiText(
+          `待审批：${approvalSummary(approvals[0])}${waiting > 1 ? ` 等 ${waiting} 项` : ""}`,
+          `Awaiting approval: ${approvalSummary(approvals[0])}${waiting > 1 ? ` and ${waiting - 1} more` : ""}`,
+        )
+      : "";
+    return (
+      <div className="reply-timing execution-trace is-live">
+        <div className="execution-summary-row">
+          <span className="live-elapsed">{waitingTitle}</span>
+        </div>
+        {divider}
+        <div className="execution-body" aria-label={processLabel}>
+          {blocks.length ? (
+            <>
+              <Narration
+                blocks={blocks}
+                live
+                interrupted={interrupted}
+                badges={badges}
+                citationProps={citationProps}
+              />
+              {/* A CLI that names the tool differently still shows what waits. */}
+              {unmatched.map((item) => (
+                <div className="execution-waiting" data-approval="waiting" key={item.id}>
+                  <HarnessIcon
+                    name="pending-approval"
+                    size={15}
+                    strokeWidth={1.7}
+                    motion="idle"
+                    aria-hidden="true"
+                  />
+                  <span data-i18n-skip="">{uiText("待审批：", "Awaiting approval: ")}{approvalSummary(item)}</span>
+                </div>
+              ))}
+            </>
+          ) : waiting ? (
+            <span className="execution-current" data-kind="status" data-approval="waiting">
+              <HarnessIcon
+                name="pending-approval"
+                size={15}
+                strokeWidth={1.7}
+                motion="idle"
+                aria-hidden="true"
+              />
+              <span className="execution-current-text" data-i18n-skip="">{waitingLine}</span>
+            </span>
+          ) : (
+            <span className="execution-current" data-kind="status">
+              <LoaderCircle size={15} strokeWidth={1.7} aria-hidden="true" />
+              <span className="execution-current-text">
+                {status ? activityFace(status, english).busy : uiText("正在处理…", "Processing…")}
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+  const outcomeLabel = {
+    completed: uiText("回复已完成", "Reply completed"),
+    failed: uiText("回复失败", "Reply failed"),
+    cancelled: uiText("回复已停止", "Reply stopped"),
+    interrupted: uiText("回复未完成", "Reply unfinished"),
+    unfinished: uiText("回复未完成", "Reply unfinished"),
+  }[outcome];
+  const total = (
+    <span className="execution-total">
+      {outcomeLabel ? <strong data-outcome={outcome}>{outcomeLabel}</strong> : null}
+      {outcomeLabel && elapsed ? " · " : ""}
+      {elapsed ? (english ? `Processed in${elapsed}` : `已处理${elapsed}`) : ""}
+    </span>
+  );
+  if (!deferredActivity && !blocks.length) return (
+    <div className="reply-timing execution-trace">
+      <span className="execution-summary-row">
+        {total}
+        <span className="execution-empty">{uiText("未保存执行过程", "No saved activity")}</span>
+      </span>
+      {divider}
+    </div>
+  );
+  return (
+    <details
+      className="reply-timing execution-trace"
+      open={expanded}
+      onToggle={(e) => {
+        if (e.target === e.currentTarget) setExpanded(e.currentTarget.open);
+      }}
+    >
+      <summary>
+        <span className="execution-summary-row">
+          {total}
+          <ChevronRight className="execution-chevron" size={14} />
+        </span>
+        {divider}
+      </summary>
+      {expanded ? (
+        <div className="execution-body" aria-label={processLabel}>
+          {deferredActivity ? <DeferredActivity {...deferredActivity} /> : (
+            <Narration
+              blocks={blocks}
+              live={false}
+              interrupted={interrupted}
+              expandAll
+              citationProps={citationProps}
+            />
+          )}
+        </div>
+      ) : null}
+    </details>
+  );
+}
